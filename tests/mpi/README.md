@@ -1,6 +1,30 @@
 # PhysiCell-X MPI validation suite
 
-Build and run every correctness test from the repository root with:
+To check MPI mesh face/Moore neighbors and global voxel IDs with AddressSanitizer and
+UBSan, run `bash tests/mpi/run_mesh_neighbors_test.sh` from the repository root.
+This standalone regression test reproduces the consortium's 125-by-125-by-1
+mesh and checks 3D, singleton-axis, and uneven-partition cases. It constructs
+each rank's mesh in-process without MPI initialization or an MPI launcher, and
+builds in `/tmp` without changing simulation objects. Override `PHYSICELL_CPP`
+to select a different MPI C++ compiler. Leak detection is disabled by default;
+the test checks invalid memory accesses and neighbor correctness.
+
+Run `bash tests/mpi/run_planar_numerics_test.sh` for numerical regression checks
+with AddressSanitizer and UBSan. This checks fractional cell-distribution geometry,
+uneven ownership, singleton axes, rectangular multisubstrate diffusion with decay,
+and gradients across MPI interfaces, using one, two, and three ranks. Both the
+blocking and AVX solvers are exercised, along with the serial 2D and 3D solvers.
+It also verifies uneven-slab XML mesh coordinates and builds in `/tmp` without
+changing simulation objects.
+
+MPI gradient preparation is collective: call
+`compute_all_gradient_vectors(world, cart_topo)` on every rank after changing the
+field and before reading gradients at an MPI interface. The standard MPI mechanics
+path does this when `calculate_gradients` is enabled. Custom code using lazy
+gradient lookups must also prepare the current field collectively; a single-cell
+lookup cannot safely initiate MPI communication.
+
+Build and run the simulation correctness suite from the repository root with:
 
 ```bash
 tests/mpi/run_all_tests.sh

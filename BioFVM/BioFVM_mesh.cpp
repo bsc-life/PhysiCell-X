@@ -51,6 +51,7 @@
 #include "../DistPhy/DistPhy_Environment.h"
 #include "../DistPhy/DistPhy_Cartesian.h"
 #include <algorithm>
+#include <stdexcept>
 
 using namespace DistPhy::mpi; 
 
@@ -863,7 +864,7 @@ void Cartesian_Mesh::create_moore_neighborhood(mpi_Environment &world, mpi_Carte
 	
 	/* For optimization loop-order can be changed from outer to inner : z then y then x */
 	
-	moore_connected_voxel_indices.resize( voxels.size() );
+	moore_connected_voxel_indices.assign( voxels.size() , std::vector<int>() );
 	
 	for( unsigned int j=0 ; j < y_coordinates.size() ; j++ )
 	{
@@ -888,264 +889,39 @@ void Cartesian_Mesh::create_moore_neighborhood(mpi_Environment &world, mpi_Carte
 		}
 	}
 	
-	/* Allocate space to _left/_right moore lists = number of voxels in yz-plane */
-	
-	moore_connected_voxel_global_indices_left.resize (y_coordinates.size() * z_coordinates.size());
-	moore_connected_voxel_global_indices_right.resize(y_coordinates.size() * z_coordinates.size());
-	
-	
-	int x_nodes = static_cast<int>(
-    std::ceil(1e-16 + (bounding_box[3] - bounding_box[0]) / dx));
-int y_nodes = static_cast<int>(
-    std::ceil(1e-16 + (bounding_box[4] - bounding_box[1]) / dy));
-int z_nodes = static_cast<int>(
-    std::ceil(1e-16 + (bounding_box[5] - bounding_box[2]) / dz));
-	
-	int global_z_jump = 1;
-	int global_y_jump = z_nodes; 
-	int global_x_jump = z_nodes * y_nodes;
-	
-	/* Now build the moore list of global voxel indices for the left sub-domain boundary voxels */
-	
-	if(world.rank > 0)
+	moore_connected_voxel_global_indices_left.assign( y_coordinates.size() * z_coordinates.size() , std::vector<int>() );
+	moore_connected_voxel_global_indices_right.assign( y_coordinates.size() * z_coordinates.size() , std::vector<int>() );
+	int y_nodes = (int) ceil( 1e-16 + (bounding_box[4]-bounding_box[1])/dy );
+	int z_nodes = (int) ceil( 1e-16 + (bounding_box[5]-bounding_box[2])/dz );
+	int global_x_jump = y_nodes * z_nodes;
+	for( int j=0; j < y_coordinates.size(); j++ )
 	{
-		
-		int vxl_indx_ctr = 0;
-		
-		for(int j=0; j<y_coordinates.size(); j++)
+		for( int k=0; k < z_coordinates.size(); k++ )
 		{
-			for(int k=0; k<z_coordinates.size(); k++)
+			int plane_index = j * z_coordinates.size() + k;
+			for( int jj=-1; jj <= 1; jj++ )
 			{
-				int center_inex_local  = voxel_index(0, j, k); 
-				int center_inex_global = voxels[center_inex_local].global_mesh_index;
-				
-				/* First tackle Inner region (IC of a sub-domain !) 																*/
-				/* Such a voxel will have 9 global neighbouring voxels on neighbouring left process */
-				
-				if(j > 0 && j < y_coordinates.size()-1 && k > 0 && k < z_coordinates.size()-1)
+				for( int kk=-1; kk <= 1; kk++ )
 				{
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump); 								 // LEFT-1
-				
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump + global_y_jump); // LEFT-1,UP+1
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump - global_y_jump); // LEFT-1,DOWN-1
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump + global_z_jump); // LEFT-1,IN+1	
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump - global_z_jump); // LEFT-1,OUT-1
-				
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump + global_y_jump + global_z_jump); //LEFT-1,UP+1,IN+1
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump + global_y_jump - global_z_jump); //LEFT-1,UP+1,OUT-1
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump - global_y_jump + global_z_jump); //LEFT-1,DOWN-1,IN+1
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump - global_y_jump - global_z_jump); //LEFT-1,DOWN-1,OUT-1
+					if( j+jj < 0 || j+jj >= y_coordinates.size() ||
+						k+kk < 0 || k+kk >= z_coordinates.size() )
+					{ continue; }
+					int offset = jj * z_nodes + kk;
+					if( world.rank > 0 )
+					{
+						int n = voxel_index(0,j,k);
+						moore_connected_voxel_global_indices_left[plane_index].push_back(
+							voxels[n].global_mesh_index - global_x_jump + offset );
+					}
+					if( world.rank < world.size-1 )
+					{
+						int n = voxel_index(x_coordinates.size()-1,j,k);
+						moore_connected_voxel_global_indices_right[plane_index].push_back(
+							voxels[n].global_mesh_index + global_x_jump + offset );
+					}
 				}
-				
-				/* Now tackle 4 extreme corner voxels : SW, SE, NW, NE */
-				/* Such voxels will have 4 neighbouring voxels in neighbouring left process */
-				
-				if(j == 0 && k == 0)
-				{
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump + global_y_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump + global_z_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump + global_y_jump + global_z_jump);
-				}
-				
-				if(j == y_coordinates.size()-1 && k == 0)
-				{
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump); // LEFT-1
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump - global_y_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump + global_z_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump - global_y_jump + global_z_jump);
-				}
-				
-				if(j == 0 && k == z_coordinates.size()-1)
-				{
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump + global_y_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump - global_z_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump + global_y_jump - global_z_jump);
-				}
-				
-				if(j == y_coordinates.size()-1 && k == z_coordinates.size()-1)
-				{
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump - global_y_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump - global_z_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump - global_y_jump - global_z_jump);
-				}
-				
-				/* Now tackle 2 vertical strips and 2 horizontal strips not containing the 4 extreme corner voxels  */
-				/* Such voxels have 6 neighbouring voxels in neighbouring left process 															*/
-				
-				/* Front vertical strip */
-				if(k == 0 && j > 0 && j < y_coordinates.size()-1)
-				{
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump + global_y_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump - global_y_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump + global_z_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump + global_z_jump + global_y_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump + global_z_jump - global_y_jump);
-				}
-				
-				/* Back Vertical strip */
-				if(k == z_coordinates.size()-1 && j > 0 && j < y_coordinates.size()-1)
-				{
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump + global_y_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump - global_y_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump - global_z_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump - global_z_jump + global_y_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump - global_z_jump - global_y_jump);
-				}
-				
-				/* Bottom horizontal strip */
-				
-				if(j == 0 && k > 0 && k < z_coordinates.size()-1)
-				{
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump + global_z_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump - global_z_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump + global_y_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump + global_y_jump + global_z_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump + global_y_jump - global_z_jump);
-				}
-				
-				/* Top horizontal strip */
-				
-				if(j == y_coordinates.size()-1 && k > 0 && k < z_coordinates.size()-1)
-				{
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump + global_z_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump - global_z_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump - global_y_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump - global_y_jump + global_z_jump);
-					moore_connected_voxel_global_indices_left[vxl_indx_ctr].push_back(center_inex_global-global_x_jump - global_y_jump - global_z_jump);						
-				}
-				
-				vxl_indx_ctr = vxl_indx_ctr + 1;
 			}
 		}
-	}
-	
-	/* Now build the moore list of global voxel indices for the right sub-domain boundary voxels */
-
-	if(world.rank < (world.size-1))
-	{
-		int vxl_indx_ctr = 0;
-		
-		for(int j=0; j<y_coordinates.size(); j++)
-		{
-			for(int k=0; k<z_coordinates.size(); k++)
-			{
-				int center_inex_local  = voxel_index(x_coordinates.size()-1, j, k); 
-				int center_inex_global = voxels[center_inex_local].global_mesh_index;
-				
-				/* First tackle Inner region (IC of a sub-domain !) 																*/
-				/* Such a voxel will have 9 global neighbouring voxels on neighbouring right process */
-				
-				if(j > 0 && j < y_coordinates.size()-1 && k > 0 && k < z_coordinates.size()-1)
-				{
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump); 								 // RIGHT+1
-				
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump + global_y_jump); // RIGHT+1,UP+1
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump - global_y_jump); // RIGHT+1,DOWN-1
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump + global_z_jump); // RIGHT+1,IN+1	
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump - global_z_jump); // RIGHT+1,OUT-1
-				
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump + global_y_jump + global_z_jump); //RIGHT+1,UP+1,IN+1
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump + global_y_jump - global_z_jump); //RIGHT+1,UP+1,OUT-1
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump - global_y_jump + global_z_jump); //RIGHT+1,DOWN-1,IN+1
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump - global_y_jump - global_z_jump); //RIGHT+1,DOWN-1,OUT-1
-				}
-				
-				/* Now tackle 4 extreme corner voxels : SW, SE, NW, NE */
-				/* Such voxels will have 4 neighbouring voxels in neighbouring right process */
-				
-				if(j == 0 && k == 0)
-				{
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump + global_y_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump + global_z_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump + global_y_jump + global_z_jump);
-				}
-				
-				if(j == y_coordinates.size()-1 && k == 0)
-				{
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump); 
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump - global_y_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump + global_z_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump - global_y_jump + global_z_jump);
-				}
-				
-				if(j == 0 && k == z_coordinates.size()-1)
-				{
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump + global_y_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump - global_z_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump + global_y_jump - global_z_jump);
-				}
-				
-				if(j == y_coordinates.size()-1 && k == z_coordinates.size()-1)
-				{
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump - global_y_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump - global_z_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump - global_y_jump - global_z_jump);
-				}
-				
-				/* Now tackle 2 vertical strips and 2 horizontal strips not containing the 4 extreme corner voxels  */
-				/* Such voxels have 6 neighbouring voxels in neighbouring right process 															*/
-				
-				/* Front vertical strip */
-				
-				if(k == 0 && j > 0 && j < y_coordinates.size()-1)
-				{
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump + global_y_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump - global_y_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump + global_z_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump + global_z_jump + global_y_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump + global_z_jump - global_y_jump);
-				}
-				
-				/* Back Vertical strip */
-				
-				if(k == z_coordinates.size()-1 && j > 0 && j < y_coordinates.size()-1)
-				{
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump + global_y_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump - global_y_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump - global_z_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump - global_z_jump + global_y_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump - global_z_jump - global_y_jump);
-				}
-				
-				/* Bottom horizontal strip */
-				
-				if(j == 0 && k > 0 && k < z_coordinates.size()-1)
-				{
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump + global_z_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump - global_z_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump + global_y_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump + global_y_jump + global_z_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump + global_y_jump - global_z_jump);
-				}
-				
-				/* Top horizontal strip */
-				
-				if(j == y_coordinates.size()-1 && k > 0 && k < z_coordinates.size()-1)
-				{
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump + global_z_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump - global_z_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump - global_y_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump - global_y_jump + global_z_jump);
-					moore_connected_voxel_global_indices_right[vxl_indx_ctr].push_back(center_inex_global+global_x_jump - global_y_jump - global_z_jump);						
-				}
-				
-				vxl_indx_ctr = vxl_indx_ctr + 1;
-			}
-		}	
 	}
 }
 
@@ -1493,6 +1269,12 @@ void Cartesian_Mesh::resize( double x_start, double x_end, double y_start, doubl
 	/*		Local Nodes on MPI Processes	      */
 	/*--------------------------------------------*/
     
+	if( dims[0] <= 0 || dims[1] <= 0 || dims[2] <= 0 ||
+		x_nodes < dims[1] || y_nodes < dims[0] || z_nodes < dims[2] )
+	{
+		throw std::invalid_argument("MPI decomposition requires at least one voxel per rank in both diffusion and mechanics meshes");
+	}
+
     int local_x_nodes = x_nodes/dims[1];
     
    /*----------------------------------------------------------------*/ 
@@ -1545,9 +1327,14 @@ void Cartesian_Mesh::resize( double x_start, double x_end, double y_start, doubl
     /* First find local x coordinate start of each process = global_x_start + process_y_coodinate * x_local_nodes * dx */
     /*-----------------------------------------------------------------------------------------------------------------*/
     
-    local_x_start = x_start + (coords[1] * (x_nodes/dims[1]) * dx);
-	if (x_nodes % dims[1] > world.rank) local_x_start += world.rank * dx;
-	else local_x_start +=  (x_nodes % dims[1]) * dx; 
+    // Integer slab offsets also define global voxel IDs. Recovering these
+    // offsets from floating-point coordinates can truncate an ID by one.
+    const int global_offsets[3] = {
+        coords[1] * (x_nodes / dims[1]) + std::min(world.rank, x_nodes % dims[1]),
+        (dims[0] - coords[0] - 1) * local_y_nodes,
+        coords[2] * local_z_nodes
+    };
+    local_x_start = x_start + global_offsets[0] * dx;
 
 
     
@@ -1561,7 +1348,7 @@ void Cartesian_Mesh::resize( double x_start, double x_end, double y_start, doubl
     /* BioFVM y-coordinate is increasing from bottom to top while MPI process x-coordinate is decreasing from bottom to top */
     /*----------------------------------------------------------------------------------------------------------------------*/
     
-    local_y_start = y_start + ((dims[0] - coords[0] - 1) * local_y_nodes * dy);
+    local_y_start = y_start + global_offsets[1] * dy;
     
 	for( unsigned int i=0; i < y_coordinates.size() ; i++ )
 	{ 
@@ -1572,7 +1359,7 @@ void Cartesian_Mesh::resize( double x_start, double x_end, double y_start, doubl
   /* First find local z coordinate start of each process = global_z_start + process_z_coodinate * z_local_nodes * dz */
   /*-----------------------------------------------------------------------------------------------------------------*/
 	
-    local_z_start = z_start + (coords[2] * local_z_nodes * dz);
+    local_z_start = z_start + global_offsets[2] * dz;
     
 	for( unsigned int i=0; i < z_coordinates.size() ; i++ )
 	{ 
@@ -1646,7 +1433,7 @@ void Cartesian_Mesh::resize( double x_start, double x_end, double y_start, doubl
     //local_start_of_global_index = (coords[1] * z_nodes * y_nodes * local_x_nodes) +       //Imagine 3rd plate 'beginning' point (leftmost bottom point)
     //                              (dims[0]-coords[0]-1) * z_nodes * local_y_nodes +       //Imagine going up in 3rd plate
     //                              (coords[2] * local_z_nodes) ;                           //Imagine going right in 3rd plate
-    local_start_of_global_index = z_nodes * y_nodes * ((local_bounding_box[0] - bounding_box[0])/dx);     
+    local_start_of_global_index = (global_offsets[0] * y_nodes + global_offsets[1]) * z_nodes + global_offsets[2];
 	                           
 	int n = 0;
 	//#pragma omp parallel for collapse(3)
@@ -1695,112 +1482,43 @@ void Cartesian_Mesh::resize( double x_start, double x_end, double y_start, doubl
   /* (1) Local jump and (2) Global jump.
   /*----------------------------------------------------------------------------------*/
 	
-	int i_jump = local_y_nodes * local_z_nodes; //Local x-jump
-	int j_jump = local_z_nodes; //Local y-jump
-	int k_jump = 1; //Local z-jump
-
-	int i_global_jump = z_nodes*y_nodes; //Global x-jump
-	int j_global_jump = z_nodes; //Global y-jump
-	int k_global_jump = k_jump; //Global z-jump
-	
-	
-	/*-------------------------------------------------------------------------------*/
-	/* In a parallel environment, making connections will be divided into two parts: */ 
-  /* (1) Inner part - left, right, front, back, top, bottom neighbours all exist   */
-  /* (2) Boundary parts: immediate neighbours my exist across processes or may not */
-  /* exist, if the process touches the boundary                                    */
-  /*-------------------------------------------------------------------------------*/
-	
 	x_size = x_coordinates.size();
 	y_size = y_coordinates.size();
 	z_size = z_coordinates.size();
-
 	n_substrates = 1;
 
-	//Optimized generation of if connected voxels with 1 dimensional displacement
+	const int local_sizes[3] = {x_size, y_size, z_size};
+	const int local_jumps[3] = {y_size * z_size, z_size, 1};
+	const int global_sizes[3] = {x_nodes, y_nodes, z_nodes};
+	const int global_jumps[3] = {y_nodes * z_nodes, z_nodes, 1};
+
+	// Check each direction independently. A singleton axis has no local
+	// neighbors; a singleton MPI slab can still have remote neighbors.
 	for (int i = 0; i < x_size; ++i) {
-		for (int j = 0; j < y_size; ++j){
+		for (int j = 0; j < y_size; ++j) {
 			for (int k = 0; k < z_size; ++k) {
-				int n = voxel_index(i, j, k);
-				//X-neigbours
-				if ( i > 0 and i < x_size - 1){
-					connected_voxel_indices[n].push_back(n + i_jump);
-					connected_voxel_indices[n].push_back(n - i_jump);
-					connected_voxel_global_indices[n].push_back(voxels[n + i_jump].global_mesh_index);
-					connected_voxel_global_indices[n].push_back(voxels[n - i_jump].global_mesh_index);
-				}
-				//Left boundary of each process
-				if (i == 0) {
-					if (voxels[n].center[0] - dx / 2 > x_start){
-						// First connect this to right neighbour then right neighbour to this.
-						connected_voxel_indices[n].push_back(n + i_jump);
-						connected_voxel_global_indices[n].push_back(voxels[n + i_jump].global_mesh_index);
-						connected_voxel_global_indices[n].push_back(voxels[n].global_mesh_index - i_global_jump);}
-					else {
-						connected_voxel_indices[n].push_back(n + i_jump);
-						connected_voxel_global_indices[n].push_back(voxels[n + i_jump].global_mesh_index);}
-				}
-				//Right boundary of each process
-				if (i == x_size -1){
-					if (voxels[n].center[0] + dx / 2 < x_end){ // i.e. it is not a process aligned with right physical boundary
-						connected_voxel_global_indices[n].push_back(voxels[n].global_mesh_index + i_global_jump);} // But there is a neighbour on next process, so use global index
-				}
-				//Y-aligned parts
-				if ( j > 0 and j < y_size - 1){
-					connected_voxel_indices[n].push_back(n + j_jump);
-					connected_voxel_indices[n].push_back(n - j_jump);
-					connected_voxel_global_indices[n].push_back(voxels[n + j_jump].global_mesh_index);
-					connected_voxel_global_indices[n].push_back(voxels[n - j_jump].global_mesh_index);
-				}
-				if (j == 0 ){
-					if (voxels[n].center[1] - dy / 2 > y_start) // i.e. it is not a process aligned with bottom physical boundary
-					{
-						connected_voxel_indices[n].push_back(n + j_jump);
-						connected_voxel_global_indices[n].push_back(voxels[n + j_jump].global_mesh_index);
-						connected_voxel_global_indices[n].push_back(voxels[n].global_mesh_index - j_global_jump); // But there is a neighbour on previous process, so use global index
-					}
-					else // It is the process that is aligned with left physical boundary
-					{
-						connected_voxel_indices[n].push_back(n + j_jump);
-						connected_voxel_global_indices[n].push_back(voxels[n + j_jump].global_mesh_index);
-					}
-				}
-				if (j == y_size -1) {
-						if (voxels[n].center[1] + dy / 2 < y_end)            // i.e. it is not a process aligned with right physical boundary
-					{
-						connected_voxel_global_indices[n].push_back(voxels[n].global_mesh_index + j_global_jump); // But there is a neighbour on next process, so use global index
-					}
-				}
-				//Z-aligned
-				if ( k > 0 and k < z_size - 1){
-					connected_voxel_indices[n].push_back(n + k_jump);
-					connected_voxel_indices[n].push_back(n - k_jump);
-					connected_voxel_global_indices[n].push_back(voxels[n + k_jump].global_mesh_index);
-					connected_voxel_global_indices[n].push_back(voxels[n - k_jump].global_mesh_index);
-				}
-				if (k == 0) {
-					if (voxels[n].center[2] - dz / 2 > z_start) // i.e. it is not a process aligned with bottom physical boundary
-					{
-						connected_voxel_indices[n].push_back(n + k_jump);
-						connected_voxel_global_indices[n].push_back(voxels[n + k_jump].global_mesh_index);
-						connected_voxel_global_indices[n].push_back(voxels[n].global_mesh_index - k_global_jump); // But there is a neighbour on previous process, so use global index
-					}
-					else // It is the process that is aligned with left physical boundary
-					{
-						connected_voxel_indices[n].push_back(n + k_jump);
-						connected_voxel_global_indices[n].push_back(voxels[n + k_jump].global_mesh_index);
-					}
-				}
-				if (k == z_size -1){
-					if (voxels[n].center[2] + dz / 2 < z_end)            // i.e. it is not a process aligned with right physical boundary
-					{
-						connected_voxel_global_indices[n].push_back(voxels[n].global_mesh_index + k_global_jump); // But there is a neighbour on next process, so use global index
+				const int n = voxel_index(i, j, k);
+				const int coordinates[3] = {i, j, k};
+				for (int axis = 0; axis < 3; ++axis) {
+					for (int direction = 1; direction >= -1; direction -= 2) {
+						const int neighbor_coordinate = coordinates[axis] + direction;
+						if (neighbor_coordinate >= 0 && neighbor_coordinate < local_sizes[axis]) {
+							const int neighbor = n + direction * local_jumps[axis];
+							connected_voxel_indices[n].push_back(neighbor);
+							connected_voxel_global_indices[n].push_back(voxels[neighbor].global_mesh_index);
+						} else {
+							const int global_coordinate = global_offsets[axis] + neighbor_coordinate;
+							if (global_coordinate >= 0 && global_coordinate < global_sizes[axis]) {
+								connected_voxel_global_indices[n].push_back(
+									voxels[n].global_mesh_index + direction * global_jumps[axis]);
+							}
+						}
 					}
 				}
 			}
 		}
 	}
-	
+
 	/*----------------------------------------------------------------------------------------*/
 	/* Checking through DDT step-by-step execution, use_voxel_faces is false for this example */
     /* Leave parallelization for later                                                        */

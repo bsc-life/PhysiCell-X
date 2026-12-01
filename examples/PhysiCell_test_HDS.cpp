@@ -283,7 +283,7 @@ for(int i=0;i<cell_positions.size();i++)
 			}
 			microenvironment.simulate_cell_sources_and_sinks( dt );
 			microenvironment.simulate_diffusion_decay( dt );
-			((Cell_Container *)microenvironment.agent_container)->update_all_cells(t, cell_cycle_dt, mechanics_dt, dt);		
+			cell_container->update_all_cells(t, cell_cycle_dt, mechanics_dt, dt);		
 			t += dt; 
 			output_index++;
 		}

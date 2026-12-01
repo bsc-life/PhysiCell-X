@@ -232,7 +232,7 @@ int main( int argc, char* argv[] )
 				delete_cell((Cell*)all_basic_agents[1]);
 				std::cout << "cell deleted " << std::endl;
 			}
-			((Cell_Container *)microenvironment.agent_container)->update_all_cells(t, dt, dt, dt);
+			cell_container->update_all_cells(t, dt, dt, dt);
 			t += dt; 
 		}
 

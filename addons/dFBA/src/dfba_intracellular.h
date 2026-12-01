@@ -181,7 +181,8 @@ class dFBAIntracellular : public PhysiCell::Intracellular
 
 				// stochastic check
 				if (PhysiCell::UniformRandom() < prob * dt) {
-					cell->flag_for_division();
+					// Queue at the phenotype step so the request follows MPI migration.
+					phenotype.flagged_for_division = true;
 				}
 			}
 		}

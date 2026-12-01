@@ -233,7 +233,7 @@ int main( int argc, char* argv[] )
 			microenvironment.simulate_diffusion_decay( diffusion_dt, world, cart_topo);
 			
 			// run PhysiCell 
-			((Cell_Container *)microenvironment.agent_container)->update_all_cells( PhysiCell_globals.current_time , world, cart_topo);
+			cell_container->update_all_cells( PhysiCell_globals.current_time , world, cart_topo);
 			
 			/*
 			  Custom add-ons could potentially go here. 

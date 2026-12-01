@@ -20,17 +20,16 @@ int mechanics_step_count( void )
 	return static_cast<int>( std::llround( PhysiCell_settings.max_time / diffusion_dt ) );
 }
 
-void run_validation( const std::string& snapshot_path )
+void run_validation( const std::string& snapshot_path, Cell_Container* cell_container )
 {
 	PhysiCell_globals.current_time = 0.0;
 	initialize_snapshot_csv( snapshot_path );
 	append_serial_snapshot( snapshot_path, 0, PhysiCell_globals.current_time );
 
-	Cell_Container* container = static_cast<Cell_Container*>( microenvironment.agent_container );
 	const int total_steps = mechanics_step_count();
 	for( int iteration = 1; iteration <= total_steps; ++iteration )
 	{
-		container->update_all_cells( PhysiCell_globals.current_time );
+		cell_container->update_all_cells( PhysiCell_globals.current_time );
 		PhysiCell_globals.current_time += diffusion_dt;
 		append_serial_snapshot( snapshot_path, iteration, PhysiCell_globals.current_time );
 	}
@@ -55,11 +54,12 @@ int main( int argc, char* argv[] )
 
 		setup_microenvironment();
 		const double mechanics_voxel_size = 20.0;
-		create_cell_container_for_microenvironment( microenvironment, mechanics_voxel_size );
+		Cell_Container* cell_container = create_cell_container_for_microenvironment(
+			microenvironment, mechanics_voxel_size );
 		create_cell_types();
 		setup_tissue();
 
-		run_validation( snapshot_path );
+		run_validation( snapshot_path, cell_container );
 	}
 	catch( const std::exception& error )
 	{

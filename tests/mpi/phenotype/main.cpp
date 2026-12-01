@@ -291,7 +291,7 @@ int main( int argc, char* argv[] )
 			
 			// run PhysiCell 
 			auto start =  std::chrono::high_resolution_clock::now();
-			((Cell_Container *)microenvironment.agent_container)->update_all_cells( PhysiCell_globals.current_time, world, cart_topo);
+			cell_container->update_all_cells( PhysiCell_globals.current_time, world, cart_topo);
 			auto end =  std::chrono::high_resolution_clock::now();
 		    std::chrono::duration<double, std::milli> duration = end - start;
 			//Custom add-ons could potentially go here. 

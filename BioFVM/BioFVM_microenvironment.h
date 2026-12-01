@@ -91,7 +91,8 @@ class Microenvironment
 	//std::vector< std::vector<double> >* p_density_vectors; 
 	
 	std::vector< std::vector<gradient> > gradient_vectors; 
-	std::vector<bool> gradient_vector_computed; 
+	std::vector<char> gradient_vector_computed;
+	std::vector<double> gradient_left, gradient_right; 
 
 	
 	/*! helpful for solvers -- resize these whenever adding/removing substrates */ 
@@ -130,6 +131,7 @@ class Microenvironment
 	int snd_data_size, snd_data_size_last; //Size of the block message
 	int rcv_data_size, rcv_data_size_last;
 	//Tridiagonal variables for vectorization
+	std::vector<double> gthomas_constant1y;
 	std::vector<double> gthomas_constant1, gthomas_constant1a, gthomas_constant2, gthomas_constant3, gthomas_constant3a;
 	std::vector<std::vector<double>> gthomas_denomx,gthomas_denomy, gthomas_denomz;
 	std::vector<std::vector<double>> gthomas_cx, gthomas_cy, gthomas_cz;
@@ -278,7 +280,9 @@ class Microenvironment
 	
 	std::vector<gradient>& nearest_gradient_vector( std::vector<double>& position ); 
 
-	void compute_all_gradient_vectors( void ); 
+	void compute_all_gradient_vectors( void );
+	// Collective MPI call: refresh halo planes before bulk or lazy gradient lookups.
+	void compute_all_gradient_vectors( mpi_Environment &world, mpi_Cartesian &cart_topo ); 
 	void compute_gradient_vector( int n );  
 	void reset_all_gradient_vectors( void ); 
 	

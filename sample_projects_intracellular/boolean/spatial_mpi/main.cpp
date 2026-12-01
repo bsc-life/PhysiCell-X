@@ -301,7 +301,7 @@ int main( int argc, char* argv[] )
 			
 			
 			// run PhysiCell 
-			((Cell_Container *)microenvironment.agent_container)->update_all_cells(
+			cell_container->update_all_cells(
 				PhysiCell_globals.current_time, world, cart_topo );
 			
 			/*

@@ -905,7 +905,8 @@ void add_BioFVM_substrates_to_open_xml_pugi( pugi::xml_document& xml_dom , std::
 			{
 				char temp [10240];
 				int position = 0; 
-				for( unsigned int k=0 ; k < world.size * M.mesh.x_coordinates.size()-1 ; k++ )
+				int global_x_nodes = (int) ceil( 1e-16 + (M.mesh.bounding_box[3]-M.mesh.bounding_box[0])/M.mesh.dx );
+				for( unsigned int k=0 ; k < global_x_nodes-1 ; k++ )
 				{ 
 					position += sprintf( temp+position, "%f " , M.mesh.x_coordinates[0] + k * M.mesh.dx ); 
 				}
@@ -918,10 +919,10 @@ void add_BioFVM_substrates_to_open_xml_pugi( pugi::xml_document& xml_dom , std::
 				/* To get the center of 3rd voxel => M.mesh.x_coordinates[0] + 2 * M.mesh.dx	 			*/
 				/* To get the center of 4th voxel => M.mesh.x_coordinates[0] + 3 * M.mesh.dx	 			*/
 				/* To get the center of last voxel => M.mesh.x_coordinates[0] + (n-1) * M.mesh.dx	 	*/
-				/* where n = world.size * M.mesh.x_coordinates.size() 															*/
+				/* where n = global_x_nodes 															*/
 				/*----------------------------------------------------------------------------------*/
 				
-				sprintf( temp+position , "%f" , M.mesh.x_coordinates[0] + (world.size * M.mesh.x_coordinates.size() - 1) * M.mesh.dx ); 
+				sprintf( temp+position , "%f" , M.mesh.x_coordinates[0] + (global_x_nodes - 1) * M.mesh.dx ); 
 				node = node.append_child( "x_coordinates" ); 
 				node.append_child( pugi::node_pcdata ).set_value( temp ); 
 				attrib = node.append_attribute("delimiter");

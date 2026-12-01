@@ -95,6 +95,40 @@ void diffusion_decay_solver__constant_coefficients_explicit_uniform_mesh( Microe
 	return; 
 }
 
+static void setup_thomas_axis( int nodes, double spacing, double dt,
+	const std::vector<double>& diffusion, const std::vector<double>& decay,
+	const std::vector<double>& one, std::vector<double>& coefficient,
+	std::vector<std::vector<double>>& denominator, std::vector<std::vector<double>>& c )
+{
+	coefficient = diffusion;
+	coefficient *= dt;
+	coefficient /= spacing;
+	coefficient /= spacing;
+	std::vector<double> negative = coefficient;
+	negative *= -1.0;
+	std::vector<double> endcap = one;
+	endcap += coefficient;
+	endcap += decay;
+	std::vector<double> diagonal = endcap;
+	diagonal += coefficient;
+	c.assign( nodes , negative );
+	denominator.assign( nodes , diagonal );
+	denominator[0] = endcap;
+	denominator[nodes-1] = endcap;
+	if( nodes == 1 )
+	{
+		denominator[0] = one;
+		denominator[0] += decay;
+	}
+	c[0] /= denominator[0];
+	for( int i=1; i < nodes; i++ )
+	{
+		axpy( &denominator[i] , coefficient , c[i-1] );
+		c[i] /= denominator[i];
+	}
+	return;
+}
+
 void diffusion_decay_solver__constant_coefficients_LOD_3D( Microenvironment& M, double dt )
 {
 	if( M.mesh.regular_mesh == false || M.mesh.Cartesian_mesh == false )
@@ -160,33 +194,12 @@ void diffusion_decay_solver__constant_coefficients_LOD_3D( Microenvironment& M, 
 			M.thomas_cx[i] /= M.thomas_denomx[i]; 
 		}
 
-		M.thomas_cy.assign( M.mesh.y_coordinates.size() , M.thomas_constant1a ); 
-		M.thomas_denomy.assign( M.mesh.y_coordinates.size() , M.thomas_constant3 ); 
-		M.thomas_denomy[0] = M.thomas_constant3a; 
-		M.thomas_denomy[ M.mesh.y_coordinates.size()-1 ] = M.thomas_constant3a; 
-		if( M.mesh.y_coordinates.size() == 1 )
-		{ M.thomas_denomy[0] = M.one; M.thomas_denomy[0] += M.thomas_constant2; } 
-
-		M.thomas_cy[0] /= M.thomas_denomy[0]; 
-		for( unsigned int j=1 ; j < M.mesh.y_coordinates.size() ; j++ )
-		{
-			axpy( &M.thomas_denomy[j] , M.thomas_constant1 , M.thomas_cy[j-1] ); 
-			M.thomas_cy[j] /= M.thomas_denomy[j]; 
-		}
-
-		M.thomas_cz.assign( M.mesh.z_coordinates.size() , M.thomas_constant1a ); 
-		M.thomas_denomz.assign( M.mesh.z_coordinates.size() , M.thomas_constant3 ); 
-		M.thomas_denomz[0] = M.thomas_constant3a; 
-		M.thomas_denomz[ M.mesh.z_coordinates.size()-1 ] = M.thomas_constant3a; 
-		if( M.mesh.z_coordinates.size() == 1 )
-		{ M.thomas_denomz[0] = M.one; M.thomas_denomz[0] += M.thomas_constant2; } 
-
-		M.thomas_cz[0] /= M.thomas_denomz[0]; 
-		for( unsigned int k=1 ; k < M.mesh.z_coordinates.size() ; k++ )
-		{
-			axpy( &M.thomas_denomz[k] , M.thomas_constant1 , M.thomas_cz[k-1] ); 
-			M.thomas_cz[k] /= M.thomas_denomz[k]; 
-		}
+		setup_thomas_axis( M.mesh.y_coordinates.size(), M.mesh.dy, dt,
+			M.diffusion_coefficients, M.thomas_constant2, M.one,
+			M.thomas_constant1y, M.thomas_denomy, M.thomas_cy );
+		setup_thomas_axis( M.mesh.z_coordinates.size(), M.mesh.dz, dt,
+			M.diffusion_coefficients, M.thomas_constant2, M.one,
+			M.thomas_constant1z, M.thomas_denomz, M.thomas_cz );
 
 		M.diffusion_solver_setup_done = true; 
 	}
@@ -243,7 +256,7 @@ void diffusion_decay_solver__constant_coefficients_LOD_3D( Microenvironment& M, 
 			for( unsigned int j=1; j < M.mesh.y_coordinates.size() ; j++ )
 			{
 				for( int d=0; d < M.n_subs; d++ )
-				{ (*M.p_density_vectors)[n+d] += M.thomas_constant1[d] * (*M.p_density_vectors)[n-M.thomas_j_jump+d]; }
+				{ (*M.p_density_vectors)[n+d] += M.thomas_constant1y[d] * (*M.p_density_vectors)[n-M.thomas_j_jump+d]; }
 
 				for( int d=0; d < M.n_subs; d++ )
 				{ (*M.p_density_vectors)[n+d] /= M.thomas_denomy[j][d]; }
@@ -280,7 +293,7 @@ void diffusion_decay_solver__constant_coefficients_LOD_3D( Microenvironment& M, 
 			for( unsigned int k=1; k < M.mesh.z_coordinates.size() ; k++ )
 			{
 				for( int d=0; d < M.n_subs; d++ )
-				{ (*M.p_density_vectors)[n+d] += M.thomas_constant1[d] * (*M.p_density_vectors)[n-M.thomas_k_jump+d]; }
+				{ (*M.p_density_vectors)[n+d] += M.thomas_constant1z[d] * (*M.p_density_vectors)[n-M.thomas_k_jump+d]; }
 
 				for( int d=0; d < M.n_subs; d++ )
 				{ (*M.p_density_vectors)[n+d] /= M.thomas_denomz[k][d]; }
@@ -321,9 +334,9 @@ void diffusion_decay_solver__constant_coefficients_LOD_3D_BLOCKING(Microenvironm
         double t_strt_y, t_end_y;
         double t_strt_z, t_end_z;
 
-        if (M.mesh.uniform_mesh == false || M.mesh.Cartesian_mesh == false)
+        if (M.mesh.regular_mesh == false || M.mesh.Cartesian_mesh == false)
         {
-            std::cout << "Error: This algorithm is written for uniform Cartesian meshes. Try: other solvers!" << std::endl
+            std::cout << "Error: This algorithm is written for regular Cartesian meshes. Try: other solvers!" << std::endl
                       << std::endl;
             return;
         }
@@ -441,7 +454,7 @@ void diffusion_decay_solver__constant_coefficients_LOD_3D_BLOCKING(Microenvironm
                 M.thomas_denomx[M.mesh.x_coordinates.size() - 1] = M.thomas_constant3a; // Last diagonal element  is   (1 + 1/3 * lambda * dt + 1*D*dt/dx^2)
 
             if (rank == 0)
-                if (M.mesh.x_coordinates.size() == 1) // This is an extreme case, won't exist, still if it does
+                if (size == 1 && M.mesh.x_coordinates.size() == 1) // No diffusion along a globally singleton x axis
                 {                                     // then this must be at rank 0
                     M.thomas_denomx[0] = M.one;
                     M.thomas_denomx[0] += M.thomas_constant2;
@@ -505,37 +518,12 @@ void diffusion_decay_solver__constant_coefficients_LOD_3D_BLOCKING(Microenvironm
             /* y_coordinates.size()-1 are on the same process                     */
             /*--------------------------------------------------------------------*/
 
-            M.thomas_cy.assign(M.mesh.y_coordinates.size(), M.thomas_constant1a);
-            M.thomas_denomy.assign(M.mesh.y_coordinates.size(), M.thomas_constant3);
-            M.thomas_denomy[0] = M.thomas_constant3a;
-            M.thomas_denomy[M.mesh.y_coordinates.size() - 1] = M.thomas_constant3a;
-            if (M.mesh.y_coordinates.size() == 1)
-            {
-                M.thomas_denomy[0] = M.one;
-                M.thomas_denomy[0] += M.thomas_constant2;
-            }
-            M.thomas_cy[0] /= M.thomas_denomy[0];
-            for (uint32_t i = 1; i <= M.mesh.y_coordinates.size() - 1; i++)
-            {
-                axpy(&M.thomas_denomy[i], M.thomas_constant1, M.thomas_cy[i - 1]);
-                M.thomas_cy[i] /= M.thomas_denomy[i]; // the value at  size-1 is not actually used
-            }
-
-            M.thomas_cz.assign(M.mesh.z_coordinates.size(), M.thomas_constant1a);
-            M.thomas_denomz.assign(M.mesh.z_coordinates.size(), M.thomas_constant3);
-            M.thomas_denomz[0] = M.thomas_constant3a;
-            M.thomas_denomz[M.mesh.z_coordinates.size() - 1] = M.thomas_constant3a;
-            if (M.mesh.z_coordinates.size() == 1)
-            {
-                M.thomas_denomz[0] = M.one;
-                M.thomas_denomz[0] += M.thomas_constant2;
-            }
-            M.thomas_cz[0] /= M.thomas_denomz[0];
-            for (uint32_t i = 1; i <= M.mesh.z_coordinates.size() - 1; i++)
-            {
-                axpy(&M.thomas_denomz[i], M.thomas_constant1, M.thomas_cz[i - 1]);
-                M.thomas_cz[i] /= M.thomas_denomz[i]; // the value at  size-1 is not actually used
-            }
+            setup_thomas_axis( M.mesh.y_coordinates.size(), M.mesh.dy, dt,
+                M.diffusion_coefficients, M.thomas_constant2, M.one,
+                M.thomas_constant1y, M.thomas_denomy, M.thomas_cy );
+            setup_thomas_axis( M.mesh.z_coordinates.size(), M.mesh.dz, dt,
+                M.diffusion_coefficients, M.thomas_constant2, M.one,
+                M.thomas_constant1z, M.thomas_denomz, M.thomas_cz );
 
             if (world.rank == 0) { //Print message size and number of messages
                 std::cout << "  Diffusion messages:" << granurality * (world.size-1) * 2;
@@ -916,7 +904,7 @@ void diffusion_decay_solver__constant_coefficients_LOD_3D_BLOCKING(Microenvironm
                     // axpy(&(*(*M.p_density_vectors))[n], M.thomas_constant1, (*(*M.p_density_vectors))[n - M.thomas_j_jump]);
                     for (uint32_t d = 0; d < M.thomas_k_jump; d++)
                     {
-                        (*M.p_density_vectors)[index_inc + d] += M.thomas_constant1[d] * (*M.p_density_vectors)[index + d];
+                        (*M.p_density_vectors)[index_inc + d] += M.thomas_constant1y[d] * (*M.p_density_vectors)[index + d];
                     }
                     //(*(*M.p_density_vectors))[n] /= M.thomas_denomy[j];
                     for (uint32_t d = 0; d < M.thomas_k_jump; d++)
@@ -966,7 +954,7 @@ void diffusion_decay_solver__constant_coefficients_LOD_3D_BLOCKING(Microenvironm
                     // axpy(&(*(*M.p_density_vectors))[n], M.thomas_constant1, (*(*M.p_density_vectors))[n - M.thomas_k_jump]);
                     for (uint32_t d = 0; d < M.thomas_k_jump; d++)
                     {
-                        (*M.p_density_vectors)[index_inc + d] += M.thomas_constant1[d] * (*M.p_density_vectors)[index + d];
+                        (*M.p_density_vectors)[index_inc + d] += M.thomas_constant1z[d] * (*M.p_density_vectors)[index + d];
                     }
                     //(*(*M.p_density_vectors))[n] /= M.thomas_denomz[k];
                     for (uint32_t d = 0; d < M.thomas_k_jump; d++)
@@ -1127,7 +1115,7 @@ void diffusion_decay_solver__constant_coefficients_LOD_3D_BLOCKING(Microenvironm
                 M.thomas_denomx[M.mesh.x_size - 1] = M.thomas_constant3a; // Last diagonal element  is   (1 + 1/3 * lambda * dt + 1*D*dt/dx^2)
 
             if (rank == 0)
-                if (M.mesh.x_size == 1) // This is an extreme case, won't exist, still if it does
+                if (size == 1 && M.mesh.x_size == 1) // No diffusion along a globally singleton x axis
                 {                                     // then this must be at rank 0
                     M.thomas_denomx[0] = M.one;
                     M.thomas_denomx[0] += M.thomas_constant2;
@@ -1189,37 +1177,13 @@ void diffusion_decay_solver__constant_coefficients_LOD_3D_BLOCKING(Microenvironm
             /* y_coordinates.size()-1 are on the same process                     */
             /*--------------------------------------------------------------------*/
 
-            M.thomas_cy.assign(M.mesh.y_size, M.thomas_constant1a);
-            M.thomas_denomy.assign(M.mesh.y_size, M.thomas_constant3);
-            M.thomas_denomy[0] = M.thomas_constant3a;
-            M.thomas_denomy[M.mesh.y_size - 1] = M.thomas_constant3a;
-            if (M.mesh.y_size == 1)
-            {
-                M.thomas_denomy[0] = M.one;
-                M.thomas_denomy[0] += M.thomas_constant2;
-            }
-            M.thomas_cy[0] /= M.thomas_denomy[0];
-            for (int i = 1; i <= M.mesh.y_size - 1; i++)
-            {
-                axpy(&M.thomas_denomy[i], M.thomas_constant1, M.thomas_cy[i - 1]);
-                M.thomas_cy[i] /= M.thomas_denomy[i]; // the value at  size-1 is not actually used
-            }
+            setup_thomas_axis( M.mesh.y_coordinates.size(), M.mesh.dy, dt,
+                M.diffusion_coefficients, M.thomas_constant2, M.one,
+                M.thomas_constant1y, M.thomas_denomy, M.thomas_cy );
+            setup_thomas_axis( M.mesh.z_coordinates.size(), M.mesh.dz, dt,
+                M.diffusion_coefficients, M.thomas_constant2, M.one,
+                M.thomas_constant1z, M.thomas_denomz, M.thomas_cz );
 
-            M.thomas_cz.assign(M.mesh.z_size, M.thomas_constant1a);
-            M.thomas_denomz.assign(M.mesh.z_size, M.thomas_constant3);
-            M.thomas_denomz[0] = M.thomas_constant3a;
-            M.thomas_denomz[M.mesh.z_size - 1] = M.thomas_constant3a;
-            if (M.mesh.z_size == 1)
-            {
-                M.thomas_denomz[0] = M.one;
-                M.thomas_denomz[0] += M.thomas_constant2;
-            }
-            M.thomas_cz[0] /= M.thomas_denomz[0];
-            for (int i = 1; i <= M.mesh.z_size - 1; i++)
-            {
-                axpy(&M.thomas_denomz[i], M.thomas_constant1, M.thomas_cz[i - 1]);
-                M.thomas_cz[i] /= M.thomas_denomz[i]; // the value at  size-1 is not actually used
-            }
             M.diffusion_solver_setup_done = true;
             //if (rank == 0) file << "X-diffusion,Y-diffusion,Z-diffusion,Apply Dirichlet" << std::endl;
         }
@@ -1234,6 +1198,10 @@ void diffusion_decay_solver__constant_coefficients_LOD_3D_BLOCKING(Microenvironm
                 copy(M.thomas_constant1.begin(), M.thomas_constant1.end(), dest_iter);
                 dest_iter+=M.mesh.n_substrates;
             }
+
+            M.gthomas_constant1y.resize(M.gvec_size);
+            for( int j=0; j < M.gvec_size; j++ )
+            { M.gthomas_constant1y[j] = M.thomas_constant1y[j % M.mesh.n_substrates]; }
 
             M.gthomas_denomx.resize(M.mesh.x_size);
             M.gthomas_cx.resize(M.mesh.x_size);
@@ -1411,7 +1379,7 @@ void diffusion_decay_solver__constant_coefficients_LOD_3D_BLOCKING(Microenvironm
                     int limit_vec = limit - (M.snd_data_size%vl);
                     MPI_Wait(&(recv_req[step]), MPI_STATUS_IGNORE);
                     #pragma omp parallel for
-                    for (int index = initial_index; index < limit; index += vl)
+                    for (int index = initial_index; index < limit_vec; index += vl)
                     {
                         // axpy(&(*M.microenvironment)[n], M.thomas_constant1, block3d[k][j]);
                         int index_dec = index;
@@ -1767,7 +1735,7 @@ void diffusion_decay_solver__constant_coefficients_LOD_3D_BLOCKING(Microenvironm
             gd = 0;
             for (zd = 0; zd + vl < M.thomas_j_jump; zd+=vl)
             {
-                __m256d constant1 = _mm256_loadu_pd(&M.gthomas_constant1[gd]);
+                __m256d constant1 = _mm256_loadu_pd(&M.gthomas_constant1y[gd]);
                 __m256d density_curr1 = _mm256_loadu_pd(&(*M.p_density_vectors)[index_base + zd]);
                 __m256d density_inc1 = _mm256_loadu_pd(&(*M.p_density_vectors)[index_inc + zd]);
                 __m256d denomy1 = _mm256_loadu_pd(&M.gthomas_denomy[j][gd]);
@@ -1787,7 +1755,7 @@ void diffusion_decay_solver__constant_coefficients_LOD_3D_BLOCKING(Microenvironm
             {
                 for (int d = d_ini; d < M.mesh.n_substrates; ++d){
                     d_ini = 0;
-                    (*M.p_density_vectors)[index_inc + d] += M.thomas_constant1[d] * (*M.p_density_vectors)[index_base + d];
+                    (*M.p_density_vectors)[index_inc + d] += M.thomas_constant1y[d] * (*M.p_density_vectors)[index_base + d];
                     (*M.p_density_vectors)[index_inc + d] /= M.thomas_denomy[j][d];
                 }
                 index_base+=M.thomas_k_jump;
@@ -1857,7 +1825,7 @@ void diffusion_decay_solver__constant_coefficients_LOD_3D_BLOCKING(Microenvironm
                 // axpy(&(*(*M.p_density_vectors))[n], M.thomas_constant1, (*(*M.p_density_vectors))[n - M.thomas_k_jump]);
                 for (int d = 0; d < M.mesh.n_substrates; d++)
                 {
-                    (*M.p_density_vectors)[index_inc + d] += M.thomas_constant1[d] * (*M.p_density_vectors)[index + d]; //Jose:esta linea esta mal
+                    (*M.p_density_vectors)[index_inc + d] += M.thomas_constant1z[d] * (*M.p_density_vectors)[index + d]; //Jose:esta linea esta mal
                 }
                 //(*(*M.p_density_vectors))[n] /= M.thomas_denomz[k];
                 for (int d = 0; d < M.mesh.n_substrates; d++)
@@ -1908,8 +1876,9 @@ void diffusion_decay_solver__constant_coefficients_LOD_2D( Microenvironment& M, 
 		
 		// define constants and pre-computed quantities 
 
-		M.thomas_i_jump = M.number_of_densities(); 
-		M.thomas_j_jump = M.mesh.x_coordinates.size(); 
+		M.n_subs = M.number_of_densities();
+		M.thomas_i_jump = M.mesh.y_coordinates.size() * M.n_subs; 
+		M.thomas_j_jump = M.n_subs; 
 
 		M.thomas_constant1 =  M.diffusion_coefficients; //   dt*D/dx^2 
 		M.thomas_constant1a = M.zero; // -dt*D/dx^2; 
@@ -1950,19 +1919,9 @@ void diffusion_decay_solver__constant_coefficients_LOD_2D( Microenvironment& M, 
 			M.thomas_cx[i] /= M.thomas_denomx[i]; // the value at  size-1 is not actually used  
 		}
 
-		M.thomas_cy.assign( M.mesh.y_coordinates.size() , M.thomas_constant1a ); 
-		M.thomas_denomy.assign( M.mesh.y_coordinates.size()  , M.thomas_constant3 ); 
-		M.thomas_denomy[0] = M.thomas_constant3a; 
-		M.thomas_denomy[ M.mesh.y_coordinates.size()-1 ] = M.thomas_constant3a; 
-		if( M.mesh.y_coordinates.size() == 1 )
-		{ M.thomas_denomy[0] = M.one; M.thomas_denomy[0] += M.thomas_constant2; } 
-
-		M.thomas_cy[0] /= M.thomas_denomy[0]; 
-		for( unsigned int i=1 ; i <= M.mesh.y_coordinates.size()-1 ; i++ )
-		{ 
-			axpy( &M.thomas_denomy[i] , M.thomas_constant1 , M.thomas_cy[i-1] ); 
-			M.thomas_cy[i] /= M.thomas_denomy[i]; // the value at  size-1 is not actually used  
-		}
+		setup_thomas_axis( M.mesh.y_coordinates.size(), M.mesh.dy, dt,
+			M.diffusion_coefficients, M.thomas_constant2, M.one,
+			M.thomas_constant1y, M.thomas_denomy, M.thomas_cy );
 
 		M.diffusion_solver_setup_done = true; 
 	}
@@ -1996,9 +1955,9 @@ void diffusion_decay_solver__constant_coefficients_LOD_2D( Microenvironment& M, 
 		}
 
 		// back substitution 
-		n = M.voxel_index( M.mesh.x_coordinates.size()-2 ,j,0) * M.n_subs; 
+		n = M.voxel_index( static_cast<int>(M.mesh.x_coordinates.size())-2 ,j,0) * M.n_subs; 
 
-		for( int i = M.mesh.x_coordinates.size()-2 ; i >= 0 ; i-- )
+		for( int i = static_cast<int>(M.mesh.x_coordinates.size())-2 ; i >= 0 ; i-- )
 		{
 			//naxpy( &(*M.p_density_vectors)[n] , M.thomas_cx[i] , (*M.p_density_vectors)[n+M.thomas_i_jump] ); 
 			for (int d = 0; d < M.n_subs; ++d)
@@ -2026,20 +1985,20 @@ void diffusion_decay_solver__constant_coefficients_LOD_2D( Microenvironment& M, 
 		{
 			//axpy( &(*M.p_density_vectors)[n] , M.thomas_constant1 , (*M.p_density_vectors)[n-M.thomas_j_jump] ); 
 			for (int d = 0; d < M.n_subs; ++d)
-                (*M.p_density_vectors)[n+d] += M.thomas_constant1[d] * (*M.p_density_vectors)[n-M.thomas_j_jump +d];
+                (*M.p_density_vectors)[n+d] += M.thomas_constant1y[d] * (*M.p_density_vectors)[n-M.thomas_j_jump +d];
             for (int d = 0; d < M.n_subs; ++d)
                 (*M.p_density_vectors)[n+d] /= M.thomas_denomy[j][d]; 
 			n += M.thomas_j_jump; 
 		}
 
 		// back substitution 
-		n = M.voxel_index( i,M.mesh.y_coordinates.size()-2, 0) * M.n_subs; 
+		n = M.voxel_index( i,static_cast<int>(M.mesh.y_coordinates.size())-2, 0) * M.n_subs; 
 
-		for( int j = M.mesh.y_coordinates.size()-2 ; j >= 0 ; j-- )
+		for( int j = static_cast<int>(M.mesh.y_coordinates.size())-2 ; j >= 0 ; j-- )
 		{
 			//naxpy( &(*M.p_density_vectors)[n] , M.thomas_cy[j] , (*M.p_density_vectors)[n+M.thomas_j_jump] ); 
 			for (int d = 0; d < M.n_subs; ++d)
-                (*M.p_density_vectors)[n+d] += M.thomas_cy[j][d] * (*M.p_density_vectors)[n+M.thomas_j_jump +d];
+                (*M.p_density_vectors)[n+d] -= M.thomas_cy[j][d] * (*M.p_density_vectors)[n+M.thomas_j_jump +d];
             n -= M.thomas_j_jump; 
 		}
 	}

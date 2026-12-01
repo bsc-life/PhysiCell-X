@@ -281,7 +281,7 @@ int main( int argc, char* argv[] )
 			tnf_receptor_model_main( diffusion_dt );
 			
 			// run PhysiCell 
-			((Cell_Container *)microenvironment.agent_container)->update_all_cells( PhysiCell_globals.current_time );
+			cell_container->update_all_cells( PhysiCell_globals.current_time );
 			
 			PhysiCell_globals.current_time += diffusion_dt;
 		}

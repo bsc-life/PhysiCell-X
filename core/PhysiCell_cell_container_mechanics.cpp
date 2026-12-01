@@ -474,7 +474,7 @@ void Cell_Container::evaluate_cell_elastic_interactions( PhysiCell::Cell *pCell 
     int i = 0;
     while (done_elastic < max_elastic && i < neighbours.size()) {
         double probability_of_attachment = attachment_probability * pCell->phenotype.mechanics.cell_adhesion_affinities[neighbours[i].type];
-        if (uniform_random() < probability_of_attachment) {
+        if (UniformRandom() < probability_of_attachment) {
             standard_elastic_contact_function(pCell,pCell->phenotype, neighbours[i].position ,dt_mec, world, cart_topo);
 			++done_elastic;
 		}

@@ -20,6 +20,8 @@
 *.app
 *.sh 
 !tests/mpi/run_all_tests.sh
+!tests/mpi/run_mesh_neighbors_test.sh
+!tests/mpi/run_planar_numerics_test.sh
 
 # Downloaded libraries
 addons/PhysiBoSS/MaBoSS-env-2.0/
