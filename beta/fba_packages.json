@@ -1,40 +1,50 @@
 {  
     "coin-or":
     {
-        "_refurl": "https://www.coin-or.org/download/binary/Clp/",
+        "_refurl": "https://github.com/PhysiCell-Tools/intracellular_libs",
         "linux-x64": 
         {
-            "version": "Clp-releases.1.17.11-x86_64-ubuntu22-gcc1140-static.tar.gz",
-            "url": "https://github.com/coin-or/Clp/releases/download/releases/1.17.11/Clp-releases.1.17.11-x86_64-ubuntu22-gcc1140-static.tar.gz"
+            "version": "Clp-1.17.10-linux64.tar.gz",
+            "url": "https://github.com/PhysiCell-Tools/intracellular_libs/releases/download/0.1.0/Clp-1.17.10-linux64.tar.gz"
         },
         "win64": 
         {
-            "version": "Clp-1.17.6-win64.zip",
-            "url": "https://maboss.curie.fr/pub/Clp-1.17.6-win64.zip"
+            "version": "Clp-1.17.10-win64.tar.gz",
+            "url": "https://github.com/PhysiCell-Tools/intracellular_libs/releases/download/0.1.0/Clp-1.17.10-win64.tar.gz"
         },
-        "osx":
+        "osx-arm64":
         {
-            "version": "Clp-1.17.6-osx64.zip",
-            "url": "https://maboss.curie.fr/pub/Clp-1.17.6-osx64.zip"
+            "version": "Clp-1.17.10-osx-arm64.tar.gz",
+            "url": "https://github.com/PhysiCell-Tools/intracellular_libs/releases/download/0.1.0/Clp-1.17.10-osx-arm64.tar.gz"
+        },
+        "osx-x86_64":
+        {
+            "version": "Clp-1.17.10-osx-x86_64.tar.gz",
+            "url": "https://github.com/PhysiCell-Tools/intracellular_libs/releases/download/0.1.0/Clp-1.17.10-osx-x86_64.tar.gz"
         }
     },
     "libsbml": 
     {
-        "_refurl": "https://sourceforge.net/projects/sbml/files/libsbml/5.14.0-experimental/binaries/",
+        "_refurl": "https://github.com/PhysiCell-Tools/intracellular_libs/releases/download/0.1.0/",
         "linux-x64": 
         {
-            "version": "libsbml5-dev_5.19.0+dfsg-1ubuntu2_amd64.deb",
-            "url": "https://archive.ubuntu.com/ubuntu/pool/universe/libs/libsbml/libsbml5-dev_5.19.0+dfsg-1ubuntu2_amd64.deb"
+            "version": "libSBML-5.20.4-linux64.tar.gz",
+            "url": "https://github.com/PhysiCell-Tools/intracellular_libs/releases/download/0.1.0/libSBML-5.20.4-linux64.tar.gz"
         },
         "win64": 
         {
-            "version": "libSBML-5.19.0-win64.zip",
-            "url": "https://maboss.curie.fr/pub/libSBML-5.19.0-win64.zip"
+            "version": "libSBML-5.20.4-win64.tar.gz",
+            "url": "https://github.com/PhysiCell-Tools/intracellular_libs/releases/download/0.1.0/libSBML-5.20.4-win64.tar.gz"
         },
-        "osx":
+        "osx-x86_64":
         {
-            "version": "libSBML-5.19.0-osx64.zip",
-            "url": "https://maboss.curie.fr/pub/libSBML-5.19.0-osx64.zip"
+            "version": "libSBML-5.20.4-osx-x86_64.tar.gz",
+            "url": "https://github.com/PhysiCell-Tools/intracellular_libs/releases/download/0.1.0/libSBML-5.20.4-osx-x86_64.tar.gz"
+        },
+        "osx-arm64":
+        {
+            "version": "libSBML-5.20.4-osx-arm64.tar.gz",
+            "url": "https://github.com/PhysiCell-Tools/intracellular_libs/releases/download/0.1.0/libSBML-5.20.4-osx-arm64.tar.gz"
         }
     }
 }

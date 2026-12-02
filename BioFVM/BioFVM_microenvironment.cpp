@@ -547,7 +547,9 @@ void Microenvironment::resize_voxels( int new_number_of_voxes )
 			(gradient_vectors[k])[i].resize( 3, 0.0 );
 		}
 	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 	
+	gradient_vector_computed.assign( mesh.voxels.size() , false ); 	
+	gradient_left.clear();
+	gradient_right.clear();
 	
 	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
 
@@ -578,7 +580,9 @@ void Microenvironment::resize_space( int x_nodes, int y_nodes, int z_nodes )
 			(gradient_vectors[k])[i].resize( 3, 0.0 );
 		}
 	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 	
+	gradient_vector_computed.assign( mesh.voxels.size() , false ); 	
+	gradient_left.clear();
+	gradient_right.clear();
 	
 	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
 	
@@ -605,7 +609,9 @@ void Microenvironment::resize_space( double x_start, double x_end, double y_star
 			(gradient_vectors[k])[i].resize( 3, 0.0 );
 		}
 	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 	
+	gradient_vector_computed.assign( mesh.voxels.size() , false ); 	
+	gradient_left.clear();
+	gradient_right.clear();
 
 	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
 	
@@ -655,7 +661,9 @@ void Microenvironment::resize_space( double x_start, double x_end, double y_star
 			(gradient_vectors[k])[i].resize( 3, 0.0 );
 		}
 	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 	
+	gradient_vector_computed.assign( mesh.voxels.size() , false ); 	
+	gradient_left.clear();
+	gradient_right.clear();
 	
 	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
 
@@ -713,7 +721,9 @@ void Microenvironment::resize_space( double x_start, double x_end, double y_star
 			(gradient_vectors[k])[i].resize( 3, 0.0 );
 		}
 	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 	
+	gradient_vector_computed.assign( mesh.voxels.size() , false ); 	
+	gradient_left.clear();
+	gradient_right.clear();
 	
 	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
 
@@ -746,7 +756,9 @@ void Microenvironment::resize_densities( int new_size )
 			(gradient_vectors[k])[i].resize( 3, 0.0 );
 		}
 	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 	
+	gradient_vector_computed.assign( mesh.voxels.size() , false ); 	
+	gradient_left.clear();
+	gradient_right.clear();
 	
 	diffusion_coefficients.assign( new_size , 0.0 ); 
 	decay_rates.assign( new_size , 0.0 ); 
@@ -886,7 +898,9 @@ void Microenvironment::add_density( void )
 		}
 	}
 
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 	//No need to resize
+	gradient_vector_computed.assign( mesh.voxels.size() , false ); 	//No need to resize
+	gradient_left.clear();
+	gradient_right.clear();
 	
 	one_half = one; 
 	one_half *= 0.5; 
@@ -1016,7 +1030,9 @@ void Microenvironment::add_density( std::string name , std::string units )
 			(gradient_vectors[k])[i].resize( 3, 0.0 );
 		}
 	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 	
+	gradient_vector_computed.assign( mesh.voxels.size() , false ); 	
+	gradient_left.clear();
+	gradient_right.clear();
 
 	one_half = one; 
 	one_half *= 0.5; 
@@ -1093,7 +1109,9 @@ void Microenvironment::add_density( std::string name , std::string units, double
 			(gradient_vectors[k])[i].resize( 3, 0.0 );
 		}
 	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 	
+	gradient_vector_computed.assign( mesh.voxels.size() , false ); 	
+	gradient_left.clear();
+	gradient_right.clear();
 
 	one_half = one; 
 	one_half *= 0.5; 
@@ -1222,7 +1240,12 @@ double* Microenvironment::density_vector( int n )
 void Microenvironment::simulate_diffusion_decay( double dt )
 {
 	if( diffusion_decay_solver )
-	{ diffusion_decay_solver( *this, dt ); }
+	{
+		diffusion_decay_solver( *this, dt );
+		gradient_vector_computed.assign( number_of_voxels() , false );
+		gradient_left.clear();
+		gradient_right.clear();
+	}
 	else
 	{
 		std::cout << "Warning: diffusion-reaction-source/sink solver not set for Microenvironment object at " << this << ". Nothing happened!" << std::endl; 
@@ -1240,7 +1263,10 @@ void Microenvironment::simulate_diffusion_decay( double dt, mpi_Environment &wor
 {
 	if( diffusion_decay_solver_mpi )
 	{ 
-		diffusion_decay_solver_mpi( *this, dt, world, cart_topo ); 
+		diffusion_decay_solver_mpi( *this, dt, world, cart_topo );
+		gradient_vector_computed.assign( number_of_voxels() , false );
+		gradient_left.clear();
+		gradient_right.clear(); 
 	}
 	else
 	{
@@ -1550,302 +1576,69 @@ std::vector<gradient>& Microenvironment::nearest_gradient_vector( std::vector<do
 	return gradient_vectors[n];
 }
 
-void Microenvironment::compute_all_gradient_vectors( void ) 
+void Microenvironment::compute_all_gradient_vectors( mpi_Environment &world, mpi_Cartesian &cart_topo )
 {
-	static double two_dx = mesh.dx; 
-	static double two_dy = mesh.dy; 
-	static double two_dz = mesh.dz; 
-	static bool gradient_constants_defined = false; 
-	if( gradient_constants_defined == false )
-	{
-		two_dx *= 2.0; 
-		two_dy *= 2.0; 
-		two_dz *= 2.0;
-		gradient_constants_defined = true; 
-	}
-	int subs_num = number_of_densities();
-	#pragma omp parallel for collapse(2)
-	for( unsigned int k=0; k < mesh.z_coordinates.size() ; k++ )
-	{
-		for( unsigned int j=0; j < mesh.y_coordinates.size() ; j++ )
-		{
-			int n = voxel_index(0,j,k); //Jose: se ha de computar segun rank
-			int density_index = n * subs_num; 
-			// endcaps 
-			for( unsigned int q=0; q < subs_num ; q++ )
-			{
-				
-				// x-derivative of qth substrate at voxel n
-				gradient_vectors[n][q][0] = (*p_density_vectors)[density_index + thomas_i_jump + q]; 
-				gradient_vectors[n][q][0] -=(*p_density_vectors)[density_index + q]; 
-				gradient_vectors[n][q][0] /= mesh.dx; 
-				
-				gradient_vector_computed[n] = true; 
-			}
-			n = voxel_index(mesh.x_coordinates.size()-1,j,k); //Se ha de computar segun rank
-			density_index = n * subs_num; 
-			for( unsigned int q=0; q < subs_num ; q++ )
-			{
-				
-				// x-derivative of qth substrate at voxel n
-				gradient_vectors[n][q][0] = (*p_density_vectors)[density_index + q]; 
-				gradient_vectors[n][q][0] -= (*p_density_vectors)[density_index - thomas_i_jump + q]; 
-				gradient_vectors[n][q][0] /= mesh.dx; 
-				
-				gradient_vector_computed[n] = true; 
-			}
-			
-			for( unsigned int i=1; i < mesh.x_coordinates.size()-1 ; i++ )
-			{
-				n = voxel_index(i,j,k);
-				density_index = n * subs_num; 
-				for( unsigned int q=0; q < number_of_densities() ; q++ )
-				{
-					// x-derivative of qth substrate at voxel n
-					gradient_vectors[n][q][0] = (*p_density_vectors)[density_index + thomas_i_jump + q]; 
-					gradient_vectors[n][q][0] -=(*p_density_vectors)[density_index - thomas_i_jump + q]; 
-					gradient_vectors[n][q][0] /= two_dx; 
-					
-					gradient_vector_computed[n] = true; 
- 				}
-			}
-			
-		}
-	}
-	
-	#pragma omp parallel for collapse(2)
-	for( unsigned int k=0; k < mesh.z_coordinates.size() ; k++ )
-	{
-		for( unsigned int i=0; i < mesh.x_coordinates.size() ; i++ )
-		{
-			int n = voxel_index(i,0,k);
-			int density_index = n * subs_num;
-			// endcaps 
-			for( unsigned int q=0; q < subs_num ; q++ )
-			{
-				// x-derivative of qth substrate at voxel n
-				gradient_vectors[n][q][1] = (*p_density_vectors)[density_index +thomas_j_jump + q]; 
-				gradient_vectors[n][q][1] -= (*p_density_vectors)[density_index + q]; 
-				gradient_vectors[n][q][1] /= mesh.dy; 
-				
-				gradient_vector_computed[n] = true; 
-			}
-			n = voxel_index(i,mesh.y_coordinates.size()-1,k);
-			density_index = n * subs_num;
-			for( unsigned int q=0; q < subs_num ; q++ )
-			{
-				// x-derivative of qth substrate at voxel n
-				gradient_vectors[n][q][1] = (*p_density_vectors)[density_index + q]; 
-				gradient_vectors[n][q][1] -= (*p_density_vectors)[density_index -thomas_j_jump + q]; 
-				gradient_vectors[n][q][1] /= mesh.dy; 
-				
-				gradient_vector_computed[n] = true; 
-			}		
-			
-			for( unsigned int j=1; j < mesh.y_coordinates.size()-1 ; j++ )
-			{
-				n = voxel_index(i,j,k);
-				density_index = n * subs_num;
-				for( unsigned int q=0; q < subs_num ; q++ )
-				{
-					// y-derivative of qth substrate at voxel n
-					gradient_vectors[n][q][1] = (*p_density_vectors)[density_index + thomas_j_jump + q]; 
-					gradient_vectors[n][q][1] -= (*p_density_vectors)[density_index - thomas_j_jump + q]; 
-					gradient_vectors[n][q][1] /= two_dy; 
-					gradient_vector_computed[n] = true; 
-				}
-			}
-			
-		}
-	}
-	
-	// don't bother computing z component if there is no z-directoin 
-	if( mesh.z_coordinates.size() == 1 )
-	{ return; }
+	int plane_size = mesh.y_coordinates.size() * mesh.z_coordinates.size() * number_of_densities();
+	gradient_left.resize(plane_size);
+	gradient_right.resize(plane_size);
+	MPI_Sendrecv( p_density_vectors->data(), plane_size, MPI_DOUBLE, cart_topo.X_LEFT, 3101,
+		gradient_right.data(), plane_size, MPI_DOUBLE, cart_topo.X_RIGHT, 3101,
+		cart_topo.mpi_cart_comm, MPI_STATUS_IGNORE );
+	MPI_Sendrecv( p_density_vectors->data() + p_density_vectors->size() - plane_size,
+		plane_size, MPI_DOUBLE, cart_topo.X_RIGHT, 3102,
+		gradient_left.data(), plane_size, MPI_DOUBLE, cart_topo.X_LEFT, 3102,
+		cart_topo.mpi_cart_comm, MPI_STATUS_IGNORE );
+	if( cart_topo.X_LEFT == MPI_PROC_NULL )
+	{ gradient_left.clear(); }
+	if( cart_topo.X_RIGHT == MPI_PROC_NULL )
+	{ gradient_right.clear(); }
+	compute_all_gradient_vectors();
+	return;
+}
 
-	#pragma omp parallel for collapse(2)
-	for( unsigned int j=0; j < mesh.y_coordinates.size() ; j++ )
-	{
-		for( unsigned int i=0; i < mesh.x_coordinates.size() ; i++ )
-		{
-			int n = voxel_index(i,j,0);
-			int density_index = n * subs_num;
-			// endcaps 
-			for( unsigned int q=0; q < subs_num ; q++ )
-			{
-				// x-derivative of qth substrate at voxel n
-				gradient_vectors[n][q][2] = (*p_density_vectors)[density_index +thomas_k_jump +q]; 
-				gradient_vectors[n][q][2] -= (*p_density_vectors)[density_index + q]; 
-				gradient_vectors[n][q][2] /= mesh.dz; 
-				
-				gradient_vector_computed[n] = true; 
-			}
-			n = voxel_index(i,j,mesh.z_coordinates.size()-1);
-			density_index = n * subs_num;
-			for( unsigned int q=0; q < subs_num ; q++ )
-			{
-				// x-derivative of qth substrate at voxel n
-				gradient_vectors[n][q][2] = (*p_density_vectors)[density_index + q]; 
-				gradient_vectors[n][q][2] -= (*p_density_vectors)[density_index -thomas_k_jump + q]; 
-				gradient_vectors[n][q][2] /= mesh.dz; 
-				
-				gradient_vector_computed[n] = true; 
-			}			
-			
-			for( unsigned int k=1; k < mesh.z_coordinates.size()-1 ; k++ )
-			{
-				n = voxel_index(i,j,k);
-				density_index = n * subs_num;
-				for( unsigned int q=0; q < number_of_densities() ; q++ )
-				{
-					
-					// y-derivative of qth substrate at voxel n
-					gradient_vectors[n][q][2] = (*p_density_vectors)[density_index + thomas_k_jump + q]; 
-					gradient_vectors[n][q][2] -= (*p_density_vectors)[density_index -thomas_k_jump + q]; 
-					gradient_vectors[n][q][2] /= two_dz; 
-					gradient_vector_computed[n] = true; 
-				}
-			}
-			
-		}
-	}
-
-	return; 
+void Microenvironment::compute_all_gradient_vectors( void )
+{
+	#pragma omp parallel for
+	for( int n=0; n < number_of_voxels(); n++ )
+	{ compute_gradient_vector(n); }
+	return;
 }
 
 void Microenvironment::compute_gradient_vector( int n )
 {
-	static double two_dx = mesh.dx; 
-	static double two_dy = mesh.dy; 
-	static double two_dz = mesh.dz; 
-	static bool gradient_constants_defined = false; 
-	std::vector<unsigned int> indices(3,0);
-	int num_subs =  number_of_densities();
-	int density_index = n * num_subs;
-	
-	if( gradient_constants_defined == false )
+	const int substrates = number_of_densities();
+	const int sizes[3] = {(int)mesh.x_coordinates.size(),(int)mesh.y_coordinates.size(),(int)mesh.z_coordinates.size()};
+	const int jumps[3] = {sizes[1]*sizes[2]*substrates,sizes[2]*substrates,substrates};
+	const double spacing[3] = {mesh.dx,mesh.dy,mesh.dz};
+	const int indices[3] = {n/(sizes[1]*sizes[2]),(n/sizes[2])%sizes[1],n%sizes[2]};
+	int density_index = n * substrates;
+	int plane_index = density_index % jumps[0];
+	for( int axis=0; axis < 3; axis++ )
 	{
-		two_dx *= 2.0; 
-		two_dy *= 2.0; 
-		two_dz *= 2.0;
-		gradient_constants_defined = true; 
-	}	
-	
-	indices = cartesian_indices( n );
-	
-	// d/dx 
-	if( indices[0] > 0 && indices[0] < mesh.x_coordinates.size()-1 )
-	{
-
-		for( unsigned int q=0; q < num_subs ; q++ )
+		const double* lower = NULL;
+		const double* upper = NULL;
+		if( indices[axis] > 0 )
+		{ lower = p_density_vectors->data() + density_index - jumps[axis]; }
+		else if( axis == 0 && gradient_left.size() == jumps[0] )
+		{ lower = gradient_left.data() + plane_index; }
+		if( indices[axis]+1 < sizes[axis] )
+		{ upper = p_density_vectors->data() + density_index + jumps[axis]; }
+		else if( axis == 0 && gradient_right.size() == jumps[0] )
+		{ upper = gradient_right.data() + plane_index; }
+		for( int q=0; q < substrates; q++ )
 		{
-			gradient_vectors[n][q][0] = (*p_density_vectors)[density_index + thomas_i_jump + q]; 
-			gradient_vectors[n][q][0] -= (*p_density_vectors)[density_index - thomas_i_jump + q]; 
-			gradient_vectors[n][q][0] /= two_dx; 
-			gradient_vector_computed[n] = true; 
+			double value = 0.0;
+			if( lower != NULL && upper != NULL )
+			{ value = (upper[q]-lower[q])/(2.0*spacing[axis]); }
+			else if( upper != NULL )
+			{ value = (upper[q]-(*p_density_vectors)[density_index+q])/spacing[axis]; }
+			else if( lower != NULL )
+			{ value = ((*p_density_vectors)[density_index+q]-lower[q])/spacing[axis]; }
+			gradient_vectors[n][q][axis] = value;
 		}
 	}
-	else if (indices[0] == 0) {
-		for( unsigned int q=0; q < num_subs ; q++ )
-			{
-				// x-derivative of qth substrate at voxel n
-				gradient_vectors[n][q][0] = (*p_density_vectors)[density_index + thomas_i_jump + q]; 
-				gradient_vectors[n][q][0] -= (*p_density_vectors)[density_index + q]; 
-				gradient_vectors[n][q][0] /= mesh.dx; 
-				
-				gradient_vector_computed[n] = true; 
-			}
-	}
-	else if (indices[0] == mesh.x_coordinates.size()-1 ){
-		for( unsigned int q=0; q < num_subs ; q++ )
-		{
-			// x-derivative of qth substrate at voxel n
-			gradient_vectors[n][q][0] = (*p_density_vectors)[density_index + q]; 
-			gradient_vectors[n][q][0] -= (*p_density_vectors)[density_index - thomas_i_jump + q]; 
-			gradient_vectors[n][q][0] /= mesh.dx; 
-			
-			gradient_vector_computed[n] = true; 
-		}
-	}
-	
-	// don't bother computing y and z component if there is no y-direction. (1D)
-	if( mesh.y_coordinates.size() == 1 )
-	{ return; }	
-	
-	// d/dy 
-	if( indices[1] > 0 && indices[1] < mesh.y_coordinates.size()-1 )
-	{
-		for( unsigned int q=0; q < num_subs ; q++ )
-		{
-			gradient_vectors[n][q][1] = (*p_density_vectors)[density_index + thomas_j_jump + q]; 
-			gradient_vectors[n][q][1] -= (*p_density_vectors)[density_index - thomas_j_jump + q]; 
-			gradient_vectors[n][q][1] /= two_dy; 
-			gradient_vector_computed[n] = true; 
-		}
-	}
-	else if (indices[1] == 0) {
-		for( unsigned int q=0; q < num_subs ; q++ )
-			{
-				// x-derivative of qth substrate at voxel n
-				gradient_vectors[n][q][1] = (*p_density_vectors)[density_index + thomas_j_jump + q]; 
-				gradient_vectors[n][q][1] -= (*p_density_vectors)[density_index + q]; 
-				gradient_vectors[n][q][1] /= mesh.dx; 
-				
-				gradient_vector_computed[n] = true; 
-			}
-	}
-	else if (indices[1] == mesh.y_coordinates.size()-1 ){
-		for( unsigned int q=0; q < num_subs ; q++ )
-		{
-			// x-derivative of qth substrate at voxel n
-			gradient_vectors[n][q][1] = (*p_density_vectors)[density_index + q]; 
-			gradient_vectors[n][q][1] -= (*p_density_vectors)[density_index - thomas_j_jump + q]; 
-			gradient_vectors[n][q][1] /= mesh.dx; 
-			
-			gradient_vector_computed[n] = true; 
-		}
-	}
-	
-	
-	// don't bother computing z component if there is no z-direction (2D) 
-	if( mesh.z_coordinates.size() == 1 )
-	{ return; }
-	
-	// d/dz 
-	if( indices[2] > 0 && indices[2] < mesh.z_coordinates.size()-1 )
-	{
-		for( unsigned int q=0; q < num_subs ; q++ )
-		{
-			gradient_vectors[n][q][2] = (*p_density_vectors)[density_index + thomas_k_jump + q]; 
-			gradient_vectors[n][q][2] -= (*p_density_vectors)[density_index - thomas_k_jump + q]; 
-			gradient_vectors[n][q][2] /= two_dz; 
-			gradient_vector_computed[n] = true; 
-		}
-	}
-	else if (indices[2] == 0) {
-		for( unsigned int q=0; q < num_subs ; q++ )
-			{
-				// x-derivative of qth substrate at voxel n
-				gradient_vectors[n][q][2] = (*p_density_vectors)[density_index + thomas_k_jump + q]; 
-				gradient_vectors[n][q][2] -= (*p_density_vectors)[density_index + q]; 
-				gradient_vectors[n][q][2] /= mesh.dx; 
-				
-				gradient_vector_computed[n] = true; 
-			}
-	}
-	else if (indices[2] == mesh.z_coordinates.size()-1 ){
-		for( unsigned int q=0; q < num_subs ; q++ )
-		{
-			// x-derivative of qth substrate at voxel n
-			gradient_vectors[n][q][2] = (*p_density_vectors)[density_index + q]; 
-			gradient_vectors[n][q][2] -= (*p_density_vectors)[density_index - thomas_k_jump + q]; 
-			gradient_vectors[n][q][2] /= mesh.dx; 
-			
-			gradient_vector_computed[n] = true; 
-		}
-	}
-	
-	return; 
+	gradient_vector_computed[n] = true;
+	return;
 }
 
 void Microenvironment::reset_all_gradient_vectors( void )

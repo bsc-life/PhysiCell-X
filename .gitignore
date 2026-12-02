@@ -19,6 +19,9 @@
 *.out
 *.app
 *.sh 
+!tests/mpi/run_all_tests.sh
+!tests/mpi/run_mesh_neighbors_test.sh
+!tests/mpi/run_planar_numerics_test.sh
 
 # Downloaded libraries
 addons/PhysiBoSS/MaBoSS-env-2.0/
@@ -26,6 +29,8 @@ addons/PhysiBoSS/MaBoSS-env-2.0
 addons/PhysiBoSS/MaBoSS/
 addons/PhysiBoSS/libMaBoSS-*.tar.gz
 addons/dFBA/ext/
+addons/dFBA/test/test_*
+addons/dFBA/test/pfba_dump.tsv
 #Miscellaneous
 core/doubts.txt
 

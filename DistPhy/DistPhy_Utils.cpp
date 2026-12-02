@@ -1,4 +1,6 @@
 #include "DistPhy_Utils.h"
+#include <algorithm>
+#include <stdexcept>
 
 using namespace std;
 using namespace DistPhy::mpi; 
@@ -7,47 +9,42 @@ namespace DistPhy
 {
     namespace mpi
     {
-        void mpi_CellPositions::positions_to_rank_list(std::vector<std::vector<double>> &generated_list, int xmin, int xmax, int ymin, int ymax, int zmin, int zmax, int dx, int dy, int dz, mpi_Environment &world, mpi_Cartesian &cart_topo, int strt_cell_ID )
+        void mpi_CellPositions::positions_to_rank_list(std::vector<std::vector<double>> &generated_list, double xmin, double xmax, double ymin, double ymax, double zmin, double zmax, double dx, double dy, double dz, mpi_Environment &world, mpi_Cartesian &cart_topo, int strt_cell_ID )
         {
-            int dims[3];
-            int proc_x_coord, proc_y_coord, proc_z_coord; 
-            int proc_rank;
-            double temp_point[3]; 
-            
-            cell_coords_all_procs.resize(world.size);               //List of coordinates of each process, each element maintains a list 3 * coordinates for that rank
-            cell_IDs_all_procs.resize(world.size);                  //IDs corresponding to each position generated for each rank. 
-            no_of_IDs_all_procs.resize(world.size,0);               //No. of positions for each rank, 0 if no positions for a particular rank. 
-            
-            
-            dims[0] = cart_topo.mpi_dims[0]; 
-            dims[1] = cart_topo.mpi_dims[1];
-            dims[2] = cart_topo.mpi_dims[2];
-            
-            int global_x_voxels = (xmax-xmin)/dx; 
-            int global_y_voxels = (ymax-ymin)/dy;
-            int global_z_voxels = (zmax-zmin)/dz;
-            
-            int local_x_voxels = global_x_voxels/dims[1]; 
-            int local_y_voxels = global_y_voxels/dims[0];
-            int local_z_voxels = global_z_voxels/dims[2]; 
-            
+            const double lower[3] = {xmin,ymin,zmin};
+            const double upper[3] = {xmax,ymax,zmax};
+            const double spacing[3] = {dx,dy,dz};
+            const int parts[3] = {cart_topo.mpi_dims[1],cart_topo.mpi_dims[0],cart_topo.mpi_dims[2]};
+            int counts[3];
+            for( int axis=0; axis < 3; axis++ )
+            {
+                if( !std::isfinite(spacing[axis]) || spacing[axis] <= 0.0 ||
+                    !std::isfinite(lower[axis]) || !std::isfinite(upper[axis]) || upper[axis] <= lower[axis] )
+                { throw std::invalid_argument("Cell distribution requires positive mesh spacing and domain extents"); }
+                counts[axis] = (int) ceil(1e-16 + (upper[axis]-lower[axis])/spacing[axis]);
+                if( parts[axis] <= 0 || counts[axis] < parts[axis] )
+                { throw std::invalid_argument("Cell distribution requires at least one voxel per MPI slab"); }
+            }
+            cell_coords_all_procs.assign(world.size,std::vector<double>());
+            cell_IDs_all_procs.assign(world.size,std::vector<int>());
+            no_of_IDs_all_procs.assign(world.size,0);
+
             for(size_t i=0; i < generated_list.size(); i++)
             {
-                /*-----------------------------------------------------------*/
-                /* temp_points[] are only used to calculate the process rank */
-                /* they should NOT be put into cell_coords_all_procs[rank]   */
-                /*-----------------------------------------------------------*/
-                temp_point[0] = generated_list[i][0] - xmin; 
-                temp_point[1] = generated_list[i][1] - ymin; 
-                temp_point[2] = generated_list[i][2] - zmin; 
-                
-                proc_y_coord = temp_point[0]/(local_x_voxels * dx);                                     //Can use floor() here but no need
-                proc_x_coord = (dims[0] - 1) - floor(temp_point[1]/(local_y_voxels * dy));              //Automatic promotion to double was creating problems
-                proc_z_coord = temp_point[2]/(local_z_voxels * dz);                                     //Can use floor() here but no need 
-                proc_rank = proc_x_coord * dims[1] * dims[2] + proc_y_coord * dims[2] + proc_z_coord;
-                
-                //std::cout<<"CELL ID="<<strt_cell_ID<<" ("<<generated_list[i][0]<<","<<generated_list[i][1]<<","<<generated_list[i][2]<<")"<<" Rank="<<proc_rank<<std::endl;
-                
+                int owner[3];
+                for( int axis=0; axis < 3; axis++ )
+                {
+                    double coordinate = generated_list[i][axis];
+                    if( !std::isfinite(coordinate) || coordinate < lower[axis] || coordinate > upper[axis] )
+                    { throw std::out_of_range("Cell position is outside the distribution domain"); }
+                    int voxel = std::min(counts[axis]-1,(int) floor((coordinate-lower[axis])/spacing[axis]));
+                    int width = counts[axis]/parts[axis];
+                    int remainder = counts[axis]%parts[axis];
+                    int wide_end = (width+1)*remainder;
+                    owner[axis] = voxel < wide_end ? voxel/(width+1) : remainder+(voxel-wide_end)/width;
+                }
+                int proc_rank = ((parts[1]-1-owner[1])*parts[0] + owner[0])*parts[2] + owner[2];
+
                 cell_coords_all_procs[proc_rank].push_back(generated_list[i][0]);
                 cell_coords_all_procs[proc_rank].push_back(generated_list[i][1]);
                 cell_coords_all_procs[proc_rank].push_back(generated_list[i][2]);

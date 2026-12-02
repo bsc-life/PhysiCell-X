@@ -75,6 +75,15 @@ class dFBAIntracellular : public PhysiCell::Intracellular
  
 	bool skip_standard_optimization = false; //stateful
 
+	/**
+	 * Optional second optimisation stage. These values are fixed by the cell
+	 * definition, so MPI migration reconstructs the solver from them rather
+	 * than treating them as per-cell runtime state.
+	 */
+	bool use_secondary_objective = false; //stateless
+	std::string secondary_objective_type = "parsimonious"; //stateless
+	double secondary_fraction_of_optimum = 1.0; //stateless
+
 	double liter_micron_cubes_conversion = 1e15; // 1 liter = 1e15 micron^3
 
 	/** \brief map between density IDs and exchange reactions */
@@ -172,7 +181,8 @@ class dFBAIntracellular : public PhysiCell::Intracellular
 
 				// stochastic check
 				if (PhysiCell::UniformRandom() < prob * dt) {
-					cell->flag_for_division();
+					// Queue at the phenotype step so the request follows MPI migration.
+					phenotype.flagged_for_division = true;
 				}
 			}
 		}
@@ -196,6 +206,7 @@ class dFBAIntracellular : public PhysiCell::Intracellular
 	int parse_transport_model(pugi::xml_node& node);
 	void parse_growth_model(pugi::xml_node& node);
 	void parse_death_model(pugi::xml_node& node);
+	void parse_secondary_objective(pugi::xml_node& node);
 	void initLpSolver();
 
 	void setObjectiveCoefficient(std::string reaction_id, double coefficient) {

@@ -777,8 +777,11 @@ Cell* Cell::divide( )
 	
 	std::vector<double> rand_vec = cell_division_orientation(); 
 	rand_vec = rand_vec- phenotype.geometry.polarity*(rand_vec[0]*state.orientation[0]+ 
-		rand_vec[1]*state.orientation[1]+rand_vec[2]*state.orientation[2])*state.orientation;	
-	rand_vec *= phenotype.geometry.radius;
+		rand_vec[1]*state.orientation[1]+rand_vec[2]*state.orientation[2])*state.orientation;
+	// Match the reference PhysiCell division geometry: place both cells half a
+	// radius from the pre-division center, for one-radius total separation.
+	normalize( &rand_vec );
+	rand_vec *= 0.5 * phenotype.geometry.radius;
 	
 	
 	child->assign_position(position[0] + rand_vec[0],
@@ -789,8 +792,8 @@ Cell* Cell::divide( )
 	
 	
 
-	static double negative_one_half = -0.5;
-	axpy( &position, negative_one_half , rand_vec );// position = position - 0.5*rand_vec;
+	static double negative_one = -1.0;
+	axpy( &position, negative_one , rand_vec );// position = position - rand_vec;
 
 	//If this cell has been moved outside of the boundaries, mark it as such.
 	//(If the child cell is outside of the boundaries, that has been taken care of in the assign_position function.)
@@ -911,9 +914,11 @@ Cell* Cell::divide(int p_ID, mpi_Environment &world, mpi_Cartesian &cart_topo)
 	
 	std::vector<double> rand_vec = cell_division_orientation(); 
 	rand_vec = rand_vec- phenotype.geometry.polarity * 
-						 (rand_vec[0]*state.orientation[0] + rand_vec[1]*state.orientation[1] + rand_vec[2]*state.orientation[2]) * 
-						 state.orientation;	
-	rand_vec *= phenotype.geometry.radius;
+							 (rand_vec[0]*state.orientation[0] + rand_vec[1]*state.orientation[1] + rand_vec[2]*state.orientation[2]) *
+							 state.orientation;
+	// Keep MPI division mechanically equivalent to the reference serial path.
+	normalize( &rand_vec );
+	rand_vec *= 0.5 * phenotype.geometry.radius;
 	
 
 	child_position[0] = position[0] + rand_vec[0];
@@ -964,13 +969,8 @@ Cell* Cell::divide(int p_ID, mpi_Environment &world, mpi_Cartesian &cart_topo)
 	/* a type "vector". This is a big difference between arrays and vectors. 							*/
 	/*------------------------------------------------------------------------------------*/
 
-	/*------------------------------------------------------------------------------------*/
-	/* TICKET: depending on the solution of the ticket, I may have to change the value of	*/
-	/* negative_one_half = +0.5 and then call naxpy(). 																		*/
-	/*------------------------------------------------------------------------------------*/
-
-	static double negative_one_half = -0.5;
-	axpy( &position, negative_one_half , rand_vec );// position = position - 0.5*rand_vec;
+	static double negative_one = -1.0;
+	axpy( &position, negative_one , rand_vec );// position = position - rand_vec;
 
 	// position[0] -= 0.5*radius*rand_vec[0];
 	// position[1] -= 0.5*radius*rand_vec[1];

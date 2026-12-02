@@ -182,6 +182,24 @@ Cell_Container* cell_container =
     create_cell_container_for_microenvironment(microenvironment, mechanics_voxel_size, world, cart_topo);
 ```
 
+Retain this returned pointer for the entire simulation loop and use the
+`Cell_Container` API directly. Do not recover the container later by casting
+`microenvironment.agent_container`. In particular, this pattern is forbidden:
+
+```cpp
+((Cell_Container*) microenvironment.agent_container)->update_all_cells(...);
+```
+
+Use the retained pointer instead:
+
+```cpp
+cell_container->update_all_cells(...);
+```
+
+This rule applies to serial and MPI projects. `microenvironment.agent_container`
+is the generic BioFVM registration hook; project code that already creates a
+`Cell_Container` should keep and use the typed pointer returned by the factory.
+
 ### Use MPI-Aware Custom Setup Hooks
 
 Replace:
@@ -277,17 +295,20 @@ Replace:
 
 ```cpp
 microenvironment.simulate_diffusion_decay(diffusion_dt);
-((Cell_Container*) microenvironment.agent_container)->update_all_cells(
-    PhysiCell_globals.current_time);
+cell_container->update_all_cells(PhysiCell_globals.current_time);
 ```
 
 with:
 
 ```cpp
 microenvironment.simulate_diffusion_decay(diffusion_dt, world, cart_topo);
-((Cell_Container*) microenvironment.agent_container)->update_all_cells(
+cell_container->update_all_cells(
     PhysiCell_globals.current_time, world, cart_topo);
 ```
+
+The `cell_container` variable above must be the pointer returned earlier by
+`create_cell_container_for_microenvironment(...)`; do not reconstruct it from
+the microenvironment with a C-style cast or `static_cast`.
 
 ### Finalize MPI
 
@@ -805,7 +826,7 @@ If `world` is not available inside the coloring function, prefer removing the de
 | `display_simulation_status(std::cout)` | `display_simulation_status(std::cout, world, cart_topo)` |
 | `log_output(..., report_file)` | `log_output(..., report_file, world, cart_topo)` |
 | `microenvironment.simulate_diffusion_decay(dt)` | `microenvironment.simulate_diffusion_decay(dt, world, cart_topo)` |
-| `update_all_cells(time)` | `update_all_cells(time, world, cart_topo)` |
+| `cell_container->update_all_cells(time)` | `cell_container->update_all_cells(time, world, cart_topo)` |
 | `std::cout` during global setup | `if (IOProcessor(world)) std::cout ...` |
 | `system("cp ...")` | `if (IOProcessor(world)) system("cp ...")` |
 
@@ -1009,6 +1030,7 @@ Required transformations:
 - keep `omp_set_num_threads(PhysiCell_settings.omp_num_threads)`
 - call `setup_microenvironment(world, cart_topo)`
 - create the cell container with `create_cell_container_for_microenvironment(..., world, cart_topo)`
+- retain the returned `Cell_Container*` and call `cell_container->update_all_cells(...)` directly; never cast `microenvironment.agent_container` in project code
 - call MPI-aware `create_cell_types` and `setup_tissue`
 - use MPI-aware MultiCellDS and SVG output
 - use `simulate_diffusion_decay(dt, world, cart_topo)`
@@ -1027,6 +1049,7 @@ Return a summary of files changed, build/test commands run, and any biological e
 Before declaring the conversion complete:
 
 - `main.cpp` includes MPI initialization and `world.Finalize()`.
+- `main.cpp` retains the `Cell_Container*` returned by the factory and uses it directly; it does not cast `microenvironment.agent_container`.
 - `main.cpp` has no remaining serial-only calls for config, output, diffusion, or cell updates.
 - `custom.h` prototypes match `custom.cpp` and `main.cpp`.
 - `custom.cpp` uses MPI-aware initialization and cell loading.

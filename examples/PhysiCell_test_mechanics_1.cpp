@@ -215,7 +215,7 @@ int main( int argc, char* argv[] )
 				t_next_output_time += t_output_interval; 
 			}
 			
-			((Cell_Container *)microenvironment.agent_container)->update_all_cells(t, dt, dt, dt);
+			cell_container->update_all_cells(t, dt, dt, dt);
 			t += dt; 
 		}
 		report_file.close();

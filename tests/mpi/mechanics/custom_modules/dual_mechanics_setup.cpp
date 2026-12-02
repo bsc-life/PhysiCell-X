@@ -208,10 +208,10 @@ ComparisonResult run_dual_iteration(
 	auto mpi_snap_before = capture_all_cells(cell_container_mpi);
 	
 	// Run OMP mechanics solver
-	((Cell_Container *)microenv_omp->agent_container)->update_all_cells(dt);
+	cell_container_omp->update_all_cells(dt);
 	
 	// Run MPI mechanics solver  
-	((Cell_Container *)microenv_mpi->agent_container)->update_all_cells(dt, world, cart_topo);
+	cell_container_mpi->update_all_cells(dt, world, cart_topo);
 	
 	// Capture state AFTER update
 	auto omp_snap_after = capture_all_cells(cell_container_omp);

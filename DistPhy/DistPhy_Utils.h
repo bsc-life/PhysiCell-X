@@ -30,7 +30,7 @@ namespace DistPhy
             
         public:
             void positions_to_rank_list(std::vector<std::vector<double>> &generated_list, 
-                                        int xmin, int xmax, int ymin, int ymax, int zmin, int zmax, int dx, int dy, int dz, 
+                                        double xmin, double xmax, double ymin, double ymax, double zmin, double zmax, double dx, double dy, double dz, 
                                         mpi_Environment &world, mpi_Cartesian &cart_topo, int strt_cell_ID ); 
             
         };

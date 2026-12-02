@@ -279,7 +279,7 @@ int main( int argc, char* argv[] )
 				std::cout << "t: "<<t<<", cell count: "<<(*all_cells).size()<<std::endl;
 			}
 	
-			((Cell_Container *)microenvironment.agent_container)->update_all_cells(t, dt, dt, dt);
+			cell_container->update_all_cells(t, dt, dt, dt);
 			t += dt; 
 			output_index++;
 		}

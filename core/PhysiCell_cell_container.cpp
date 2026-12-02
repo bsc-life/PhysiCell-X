@@ -189,15 +189,8 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 	static double phenotype_dt_tolerance = 0.001 * phenotype_dt_;
 	static double mechanics_dt_tolerance = 0.001 * mechanics_dt_;
 
-	#pragma omp parallel for
-	for( int i=0; i < (*all_cells).size(); i++ )
-	{
-		if( (*all_cells)[i]->is_out_of_domain == false )
-		{
-			(*all_cells)[i]->phenotype.secretion.advance(
-				(*all_cells)[i], (*all_cells)[i]->phenotype, diffusion_dt_ );
-		}
-	}
+	// Apply cell secretion and uptake with one writer per substrate voxel.
+	advance_cell_sources( *all_cells, t, diffusion_dt_ );
 
 	// intracellular update. called for every diffusion_dt, but actually depends on the intracellular_dt of each cell (as it can be noisy)
 
@@ -235,17 +228,6 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 	}
 	time_maboss_update += interval_maboss_time;
 	count_maboss_updates += interval_maboss_updates;
-
-	// secretions and uptakes. Syncing with BioFVM is automated.
-
-	#pragma omp parallel for
-	for( int i=0; i < (*all_cells).size(); i++ )
-	{
-		if( (*all_cells)[i]->is_out_of_domain == false )
-		{
-			(*all_cells)[i]->phenotype.secretion.advance( (*all_cells)[i], (*all_cells)[i]->phenotype , diffusion_dt_ );
-		}
-	}
 
 	if( time_since_last_cycle > phenotype_dt_ - 0.5 * diffusion_dt_ || !initialzed)
 	{
@@ -430,7 +412,15 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 	static double phenotype_dt_tolerance = 0.001 * phenotype_dt_;
 	static double mechanics_dt_tolerance = 0.001 * mechanics_dt_;
 
+	// Apply cell secretion and uptake before updating intracellular models, as in
+	// the serial path. Grouping by voxel prevents concurrent writes to a density.
 	auto start = std::chrono::high_resolution_clock::now();
+	advance_cell_sources( *all_cells, t, diffusion_dt_, world.rank );
+	auto end = std::chrono::high_resolution_clock::now();
+	std::chrono::duration<double, std::micro> duration = end - start;
+	time_diff += duration.count();
+
+	start = std::chrono::high_resolution_clock::now();
 	double interval_maboss_time = 0.0;
 	unsigned long long interval_maboss_updates = 0;
 	#pragma omp parallel for reduction(+:interval_maboss_time,interval_maboss_updates)
@@ -463,30 +453,11 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 			}
 		}
 	}
-	auto end = std::chrono::high_resolution_clock::now();
-	std::chrono::duration<double, std::micro> duration = end - start;
+	end = std::chrono::high_resolution_clock::now();
+	duration = end - start;
 	time_intracell += duration.count();
 	time_maboss_update += interval_maboss_time;
 	count_maboss_updates += interval_maboss_updates;
-
-	// secretions and uptakes. Syncing with BioFVM is automated.
-
-	/*===============================================================================*/
-	/* Nothing to be parallelized in phenotype.secretion.advance(...) function below */
-	/*===============================================================================*/
-	start = std::chrono::high_resolution_clock::now();
-	#pragma omp parallel for
-	for( int i=0; i < (*all_cells).size(); i++ )
-	{
-		if( (*all_cells)[i]->is_out_of_domain == false )
-		{
-			Cell* pC = (*all_cells)[i];
-			pC->phenotype.secretion.advance( (*all_cells)[i], (*all_cells)[i]->phenotype , diffusion_dt_ );
-		}
-	}
-	end = std::chrono::high_resolution_clock::now();
-	duration = end - start;
-	time_diff += duration.count();
 
 	if( time_since_last_cycle > phenotype_dt_ - 0.5 * diffusion_dt_ || !initialzed )
 	{
@@ -580,7 +551,7 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 		#endif
 		if( default_microenvironment_options.calculate_gradients )
 		{
-			microenvironment.compute_all_gradient_vectors();
+			microenvironment.compute_all_gradient_vectors(world, cart_topo);
 		}
 		#ifdef MECHS_TIME 
 		auto end_part = std::chrono::high_resolution_clock::now();
@@ -729,6 +700,7 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 	const int total_received_cells = no_of_cells_from_left + no_of_cells_from_right;
 	// Small receive batches do not amortize the OpenMP overhead. Switch once the
 	// number of migrated cells is large enough to benefit from concurrent unpack.
+	/*
 	if( total_received_cells >= 10 )
 	{
 		unpack_parallel(world, cart_topo);
@@ -736,7 +708,9 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 	else
 	{
 		unpack(world, cart_topo);
-	}
+	}*/
+
+	unpack(world, cart_topo);
 	#ifdef MECHS_TIME
 	end_part = std::chrono::high_resolution_clock::now();
 	duration_part = std::chrono::duration_cast<std::chrono::microseconds>(end_part - start_part);
@@ -1673,6 +1647,15 @@ void Cell_Container::remove_agent_from_voxel(Cell* agent, int voxel_index)
 		}
 		delete_index++;
 	}
+
+	if (delete_index == size)
+	{
+    	std::cerr << "Cell " << agent->ID
+    	          << " not found in mechanics voxel " << voxel_index
+    	          << std::endl;
+    	std::abort();
+	}
+
 	
 	// move last item to index location
 	//agent_grid[agent->get_current_mechanics_voxel_index()][delete_index] = agent_grid[agent->get_current_mechanics_voxel_index()][agent_grid[agent->get_current_mechanics_voxel_index()].size()-1 ];

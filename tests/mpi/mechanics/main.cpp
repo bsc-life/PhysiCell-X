@@ -21,7 +21,8 @@ int mechanics_step_count( void )
 	return static_cast<int>( std::llround( PhysiCell_settings.max_time / diffusion_dt ) );
 }
 
-void run_validation( const std::string& snapshot_path, mpi_Environment& world, mpi_Cartesian& cart_topo )
+void run_validation( const std::string& snapshot_path, Cell_Container* cell_container,
+	mpi_Environment& world, mpi_Cartesian& cart_topo )
 {
 	PhysiCell_globals.current_time = 0.0;
 	if( world.rank == 0 )
@@ -31,11 +32,10 @@ void run_validation( const std::string& snapshot_path, mpi_Environment& world, m
 	MPI_Barrier( cart_topo.mpi_cart_comm );
 	append_mpi_snapshot( snapshot_path, 0, PhysiCell_globals.current_time, world, cart_topo );
 
-	Cell_Container* container = static_cast<Cell_Container*>( microenvironment.agent_container );
 	const int total_steps = mechanics_step_count();
 	for( int iteration = 1; iteration <= total_steps; ++iteration )
 	{
-		container->update_all_cells( PhysiCell_globals.current_time, world, cart_topo );
+		cell_container->update_all_cells( PhysiCell_globals.current_time, world, cart_topo );
 		PhysiCell_globals.current_time += diffusion_dt;
 		append_mpi_snapshot( snapshot_path, iteration, PhysiCell_globals.current_time, world, cart_topo );
 	}
@@ -72,11 +72,12 @@ int main( int argc, char* argv[] )
 
 		setup_microenvironment( world, cart_topo );
 		const double mechanics_voxel_size = 20.0;
-		create_cell_container_for_microenvironment( microenvironment, mechanics_voxel_size, world, cart_topo );
+		Cell_Container* cell_container = create_cell_container_for_microenvironment(
+			microenvironment, mechanics_voxel_size, world, cart_topo );
 		create_cell_types( world, cart_topo );
 		setup_tissue( microenvironment, world, cart_topo );
 
-		run_validation( snapshot_path, world, cart_topo );
+		run_validation( snapshot_path, cell_container, world, cart_topo );
 	}
 	catch( const std::exception& error )
 	{
